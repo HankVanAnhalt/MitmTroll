@@ -34,7 +34,7 @@ struct AddonsView: View {
             .listStyle(.inset)
             .frame(minHeight: 200)
         }
-        Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to a file apply within a second. Output goes to ~/Library/Logs/MitmTroll/mitmdump.log.")
+        Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to files apply automatically. Output goes to ~/Library/Logs/MitmTroll/mitmdump.log.")
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
