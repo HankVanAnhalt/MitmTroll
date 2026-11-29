@@ -26,4 +26,5 @@ Not in scope:
 
 ## Supported versions
 
-Only the latest commit on `main` is supported.
+Only the latest release is supported. Fixes land on `main` first and ship with the next
+release.

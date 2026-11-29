@@ -34,11 +34,12 @@ Needs the Command Line Tools and Homebrew:
 
 ```sh
 brew tap hankvananhalt/mitmtroll https://github.com/HankVanAnhalt/MitmTroll
-brew install --HEAD mitmtroll
+brew install mitmtroll
 brew services start mitmtroll
 ```
 
-Update with `brew upgrade --fetch-HEAD mitmtroll && brew services restart mitmtroll`.
+Update with `brew upgrade mitmtroll && brew services restart mitmtroll`. To follow `main`
+instead of releases, install with `--HEAD` and update with `brew upgrade --fetch-HEAD`.
 
 mitmproxy itself is the official notarized release, pinned by version and checksum in
 [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
@@ -186,6 +187,7 @@ swift run                  # uses MITMTROLL_MITMDUMP, or the mitmproxy a bundled
 scripts/bundle.sh          # builds build/MitmTroll.app with the pinned mitmproxy release
 scripts/brew-local.sh      # installs the working tree through the real formula
 scripts/brew-local.sh --remove
+scripts/release.sh 0.2.0   # tags main and points the formula at the new version
 ```
 
 After `brew-local.sh`, start the service with
@@ -200,6 +202,8 @@ After `brew-local.sh`, start the service with
   re-signs every binary in a keg, which would break mitmproxy's notarization.
 - **To update mitmproxy**, change the version and checksums in both
   [scripts/bundle.sh](scripts/bundle.sh) and [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
+- **Releases** are tags like `v0.1.0`. `release.sh` tags `main`, then commits the tag's
+  archive and checksum to the formula. Write the release notes on GitHub afterwards.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
