@@ -5,20 +5,16 @@ are forks. Pull requests are limited to collaborators.
 
 ## Issues
 
-Bug reports and ideas are welcome. For a bug, please include:
+Bug reports and ideas are welcome. For a bug, use the
+[bug report form](https://github.com/HankVanAnhalt/MitmTroll/issues/new?template=bug_report.yml),
+which asks for what's needed.
 
-- your macOS version and MitmTroll's commit (`brew info mitmtroll` shows it)
-- how you run it: Homebrew service, `swift run` or `scripts/brew-local.sh`
-- what you did, what you expected, and what happened instead
-- the relevant lines from `~/Library/Logs/MitmTroll/mitmdump.log` and, when run as a
-  service, `$(brew --prefix)/var/log/mitmtroll.log`
-
-Read log excerpts before you post them. MitmTroll leaves out the WireGuard private key,
-but addons may log decrypted traffic, including cookies, tokens and personal data.
+Read log excerpts before you post them. MitmTroll hides the WireGuard private key and
+mitmweb's token, but addons may log decrypted traffic, including cookies, tokens and
+personal data.
 
 If a problem also happens with plain mitmproxy, without MitmTroll, it belongs to the
-[mitmproxy project](https://github.com/mitmproxy/mitmproxy). Otherwise, report it here, not
-there.
+[mitmproxy project](https://github.com/mitmproxy/mitmproxy).
 
 ## Pull requests
 
@@ -44,6 +40,4 @@ MitmTroll.
 
 ## Security
 
-Please don't report a vulnerability in a public issue. Use
-[private vulnerability reporting](https://github.com/HankVanAnhalt/MitmTroll/security/advisories/new)
-instead.
+Please don't report a vulnerability in a public issue. See [SECURITY.md](SECURITY.md).

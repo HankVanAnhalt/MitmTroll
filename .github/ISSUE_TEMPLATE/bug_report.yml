@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in MitmTroll doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the problem also happens with plain mitmproxy, without MitmTroll, please report it to the [mitmproxy project](https://github.com/mitmproxy/mitmproxy/issues) instead.
+
+        For a security problem, don't use this form. Report it [privately](https://github.com/HankVanAnhalt/MitmTroll/security/advisories/new).
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: e.g. 26.1
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: MitmTroll version
+      description: "`brew info mitmtroll` shows it, e.g. HEAD-a80fe9d."
+    validations:
+      required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: How do you run MitmTroll?
+      options:
+        - Homebrew service
+        - scripts/brew-local.sh
+        - swift run
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt
+      description: |
+        The relevant lines from `~/Library/Logs/MitmTroll/mitmdump.log` and, when run as a service, `$(brew --prefix)/var/log/mitmtroll.log`.
+
+        MitmTroll hides the WireGuard private key and mitmweb's token, nothing else. Addons may log decrypted traffic, including cookies, tokens and personal data.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I've read the log excerpt and removed cookies, tokens and personal data.
+          required: true
