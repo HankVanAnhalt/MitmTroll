@@ -76,7 +76,13 @@ enum Uninstaller {
                 "\(brew) uninstall --force \(formula)",
             ]
             if let tap = homebrew.tap, !tap.hasPrefix("homebrew/") {
-                lines.append("\(brew) untap \(quote(tap))")
+                // Homebrew only loads formulae from other taps once they're trusted, either
+                // the formula or the whole tap. Forget both, before the tap is gone.
+                lines += [
+                    "\(brew) untrust --formula \(quote("\(tap)/\(homebrew.formula)")) >/dev/null 2>&1",
+                    "\(brew) untrust --tap \(quote(tap)) >/dev/null 2>&1",
+                    "\(brew) untap \(quote(tap))",
+                ]
             }
             // Downloads Homebrew keeps for reinstalls: the source and the mitmproxy release.
             lines += [
