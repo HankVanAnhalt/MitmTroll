@@ -17,6 +17,7 @@ tap=$(brew --repository)/Library/Taps/local/homebrew-mitmtroll
 if [ "${1:-}" = --remove ]; then
   brew services stop "$formula" 2>/dev/null || true
   brew uninstall "$formula" 2>/dev/null || true
+  brew untrust --formula "$formula" >/dev/null 2>&1 || true
   rm -rf "$tap"
   rmdir "$(dirname "$tap")" 2>/dev/null || true
   exit
@@ -38,6 +39,10 @@ mkdir -p "$tap/Formula"
 sed -e '/^  url /d' -e '/^  sha256 /d' -e "s|^  head .*|  url \"file://$PWD/$work/mitmtroll.tar.gz\"\\
   sha256 \"$sha256\"\\
   version \"local\"|" Formula/mitmtroll.rb > "$tap/Formula/mitmtroll.rb"
+
+# Homebrew only loads formulae from other taps once they're trusted. Older versions don't
+# have `brew trust` and don't need it.
+brew trust --formula "$formula" >/dev/null 2>&1 || true
 
 if brew list "$formula" >/dev/null 2>&1; then
   brew reinstall "$formula"

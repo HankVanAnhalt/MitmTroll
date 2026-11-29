@@ -34,9 +34,13 @@ Needs the Command Line Tools and Homebrew:
 
 ```sh
 brew tap hankvananhalt/mitmtroll https://github.com/HankVanAnhalt/MitmTroll
+brew trust --formula hankvananhalt/mitmtroll/mitmtroll
 brew install mitmtroll
 brew services start mitmtroll
 ```
+
+Homebrew only loads formulae from other taps once you trust them. `brew trust --formula`
+trusts this one formula, not everything the tap might add later.
 
 Update with `brew upgrade mitmtroll && brew services restart mitmtroll`. To follow `main`
 instead of releases, install with `--HEAD` and update with `brew upgrade --fetch-HEAD`.
