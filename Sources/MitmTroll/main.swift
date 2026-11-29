@@ -97,8 +97,21 @@ struct MenuView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// "0.1.0" for a release, "HEAD-1a2b3c4" for a build of main, "dev" for `swift run`.
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+
     /// Tools for a closer look, kept in a panel so the menu stays compact.
     private var tools: some View {
+        VStack(spacing: 10) {
+            toolButtons
+            Text("MitmTroll \(Self.version)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+    }
+
+    private var toolButtons: some View {
         HStack(spacing: 16) {
             // No running indicator: MitmTroll switches back to mitmdump by itself.
             RoundButton(systemImage: "rectangle.and.text.magnifyingglass") { proxy.openInspector() }
