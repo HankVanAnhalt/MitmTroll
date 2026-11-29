@@ -1,43 +1,34 @@
 # MitmTroll
 
-A menu bar app for macOS that runs [mitmproxy](https://mitmproxy.org) as a WireGuard
-endpoint for iPhone and iPad. iOS lets you trust mitmproxy's certificate for all apps, so
-their HTTPS traffic can be decrypted (apps that pin their certificates still refuse it).
-Other WireGuard clients can connect too, but Android, for example, only trusts such
-certificates in apps that opt in, so most app traffic stays encrypted there.
+A macOS menu bar app that runs [mitmproxy](https://mitmproxy.org) as a WireGuard endpoint
+for iPhone and iPad. Your own Python addons can then inspect and change their apps' HTTPS
+traffic.
 
-> MitmTroll is an independent project. It is not affiliated with, endorsed by or
-> supported by the mitmproxy project or its developers.
+iOS lets you trust mitmproxy's certificate for all apps, except those that pin their
+certificates. Other WireGuard clients can connect too, but Android, for example, only
+trusts such certificates in apps that opt in.
+
+> MitmTroll is an independent project, not affiliated with, endorsed by or supported by the
+> mitmproxy project.
 
 ## Features
 
-- **WireGuard endpoint in the menu bar.** Start and pause the proxy with one click, and
-  connect an iPhone or iPad by scanning a QR code or copying the tunnel config.
-- **Selective decryption.** Only the hosts your enabled addons ask for are decrypted.
-  Everything else passes through untouched, so apps that pin their certificates keep
-  working.
-- **Addons from three sources:** built-in ones, a local folder that is watched for
-  changes, and GitHub repositories, including private ones with a token in the keychain.
-  Each addon has its own switch. See [Addons](#addons).
-- **Block QUIC**, a built-in addon that makes apps fall back from HTTP/3 to TCP for
-  decrypted hosts, which mitmproxy handles more reliably.
-- **mitmweb on demand.** Switch to mitmproxy's web interface to inspect flows. MitmTroll
-  switches back to mitmdump by itself once mitmweb has been closed for five minutes.
-- **Live log** of mitmproxy's and the addons' output, also written to a rotating log file.
-- **Built for a Mac that stays on**, such as a Mac mini:
-  - mitmdump is restarted when it exits unexpectedly.
-  - When installed as a Homebrew service, MitmTroll starts at login and launchd restarts
-    it after a crash.
-  - The Mac is kept from sleeping while the proxy is enabled. The display can still
-    sleep, and the screen can be locked.
-- **Installed from source with Homebrew.** No Apple Developer ID and no Xcode needed, and
-  mitmproxy is the official notarized release, pinned by version and checksum.
-- **Complete uninstall** from the menu, which removes everything MitmTroll created.
+- **Python addons** that hook into mitmproxy to inspect, change, block or answer requests.
+  Load them from a local folder or GitHub repositories, and switch each one on and off.
+  Edits take effect within seconds. See [Addons](#addons).
+- **Selective decryption:** each addon names the hosts it needs, and only those are
+  decrypted. Everything else passes through untouched, so unrelated apps keep working.
+- **One-click proxy** in the menu bar. Devices connect by scanning a QR code.
+- **mitmweb on demand** to inspect flows, plus a live log.
+- **Runs unattended** on a Mac that stays on, such as a Mac mini: mitmproxy is restarted
+  after a crash, the Homebrew service starts at login, and the Mac stays awake while the
+  proxy is on.
+- **Installed from source with Homebrew:** no Xcode, no Apple Developer ID.
+- **Complete uninstall** from the menu.
 
 ## Install
 
-MitmTroll is installed from source through its own Homebrew tap. This needs only the
-Command Line Tools, not Xcode:
+Needs the Command Line Tools and Homebrew:
 
 ```sh
 brew tap hankvananhalt/mitmtroll https://github.com/HankVanAnhalt/MitmTroll
@@ -45,102 +36,116 @@ brew install --HEAD mitmtroll
 brew services start mitmtroll
 ```
 
-Update with `brew upgrade --fetch-HEAD mitmtroll`, then `brew services restart mitmtroll`.
+Update with `brew upgrade --fetch-HEAD mitmtroll && brew services restart mitmtroll`.
 
-Building locally avoids Gatekeeper's quarantine, so no Apple Developer ID is needed.
 mitmproxy itself is the official notarized release, pinned by version and checksum in
 [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
 
-## Connect an iPhone
+## Connect an iPhone or iPad
 
-1. Make sure the Mac's firewall allows incoming connections for `mitmdump` (UDP port 51820).
+1. Allow incoming connections for `mitmdump` in the Mac's firewall (UDP port 51820).
 2. Click the MitmTroll menu bar icon, then the QR code button.
 3. In the WireGuard app, add a tunnel from the QR code and turn it on.
-4. In Safari, open <http://mitm.it> and install the profile for iOS. Then enable it under
-   Settings › General › VPN & Device Management, and turn on full trust under
+4. In Safari, open <http://mitm.it> and install the iOS profile. Enable it under
+   Settings › General › VPN & Device Management, then turn on full trust under
    Settings › General › About › Certificate Trust Settings.
 
-The tunnel's endpoint is the Mac's LAN address, so the iPhone has to be on the same network
-(or you forward UDP port 51820 to the Mac).
+The device has to be on the same network as the Mac, or you forward UDP port 51820 to it.
 
 ## Addons
 
-[mitmproxy addons](https://docs.mitmproxy.org/stable/addons/overview/) are Python files
-that inspect and change traffic. MitmTroll loads every `.py` file from its sources. The
-puzzle piece button in the menu opens the addons window, which lists them with a switch each.
+Addons are what MitmTroll is for. They're ordinary
+[mitmproxy addons](https://docs.mitmproxy.org/stable/addons/overview/): Python files whose
+functions mitmproxy calls for every connection, request and response. MitmTroll adds a
+header that says which hosts to decrypt, and manages where addons come from and which ones
+are on. The puzzle piece button in the menu opens the addons window.
 
-Sources:
+### Write one
 
-- **Built-in addons** that ship with the app, from [Support/Addons](Support/Addons). They
-  double as examples for writing your own.
-- **The addon folder**, by default `~/Library/Application Support/MitmTroll/Addons`. You can
-  point it at another folder, e.g. a clone of your addon repository. MitmTroll notices new,
-  removed and changed files within two seconds, and mitmproxy reloads a changed addon by
-  itself. When you switch folders, MitmTroll offers to move everything along. If you don't,
-  it stops using the old folder but deletes nothing: everything stays there, and synced
-  repositories are no longer updated until you add them again.
-- **GitHub repositories**, e.g. `https://github.com/owner/repo`, or
-  `https://github.com/owner/repo/tree/main/addons` for one folder. They are synced into
-  Application Support when MitmTroll starts and when you click sync. For private
-  repositories, save a fine-grained token with read-only access to "Contents". It's kept
-  in your login keychain. Because MitmTroll is built locally and signed ad hoc, macOS asks
-  once after every update whether MitmTroll may use it; choose "Always Allow".
-
-Only top-level files count. Files whose name starts with `_` are skipped, so helper modules
-can sit next to the addons that import them.
-
-### The header
-
-Each addon declares which hosts it needs to see decrypted:
+Save this as `Example.py` in the addon folder (Addons window › Show):
 
 ```python
 #!name = Example
-#!desc = Rewrites the example API.
-#!hostname = api.example.com, *.cdn.example.com
+#!desc = Marks responses from the example API.
+#!hostname = api.example.com
+
+from mitmproxy import http
+
+
+def response(flow: http.HTTPFlow) -> None:
+    flow.response.headers["x-seen-by"] = "MitmTroll"
 ```
 
-The `#!` lines have to come first in the file. MitmTroll passes the hosts of all enabled
-addons to mitmproxy as `allow_hosts`, so only those hosts are decrypted. Everything else
-passes through untouched, and apps that refuse foreign certificates keep working. An addon
-without `#!hostname` sees connections and DNS lookups, but no decrypted traffic of its own.
+MitmTroll picks it up within two seconds, decrypts `api.example.com` and calls `response`
+for every response from it. When you edit the file, mitmproxy reloads it.
+
+### The header
+
+The `#!` lines come first, before any code or docstring:
+
+- `#!name` and `#!desc` are shown in the addons window. Without a name, the file name is
+  used.
+- `#!hostname` lists the hosts to decrypt, separated by commas. `*` matches any part of a
+  host name: `*.example.com` matches `api.example.com`, but not `example.com`. Add a port,
+  e.g. `example.com:8443`, to decrypt only that port.
+
+Only the hosts of enabled addons are decrypted. An addon without `#!hostname` still sees
+connections and DNS lookups, but no decrypted traffic.
+
+### Hooks
+
+Which function you define decides when mitmproxy calls it. The most useful ones:
+
+| Hook | Called when | Typical use |
+| --- | --- | --- |
+| `request(flow)` | a request arrives from the device | change it, or set `flow.response` to answer it yourself |
+| `response(flow)` | the server's response arrives | change or log it before the app sees it |
+| `next_layer(nextlayer)` | a connection starts, before decryption | block or route whole connections |
+| `load(loader)`, `running()` | the addon is loaded, the proxy is up | set up state and options |
+
+HTTP hooks only run for decrypted hosts. Hooks can be plain functions, as above, or
+methods of a class listed in `addons = [...]`. See mitmproxy's
+[event hooks](https://docs.mitmproxy.org/stable/api/events.html) for all of them.
+
+### Where addons come from
+
+MitmTroll loads every top-level `.py` file from:
+
+- **Built-in addons** in [Support/Addons](Support/Addons), which double as examples.
+- **The addon folder**, by default `~/Library/Application Support/MitmTroll/Addons`. You
+  can point it at a clone of your own addon repository.
+- **GitHub repositories**, e.g. `https://github.com/owner/repo` or
+  `…/tree/main/addons` for one folder. They sync at startup and when you click sync.
+  Private repositories need a fine-grained token with read-only access to "Contents".
+  It's kept in your keychain. After every update macOS asks whether MitmTroll may use
+  it: choose "Always Allow".
+
+Files starting with `_` are skipped, so helper modules can sit next to the addons that
+import them.
 
 ### Built-in: Block QUIC
 
-Apps try HTTP/3 over QUIC first and fall back to HTTP/2 over TCP.
-[Block QUIC](Support/Addons/BlockQUIC.py) drops QUIC to every decrypted host, so these
-apps use TCP, which mitmproxy handles more reliably. QUIC to all other hosts passes
-through. It's on by default. Switch it off to look at an app's HTTP/3 traffic itself.
+[Block QUIC](Support/Addons/BlockQUIC.py) makes apps fall back from HTTP/3 to TCP for
+decrypted hosts, which mitmproxy handles more reliably. It's on by default. Switch it off
+to see an app's HTTP/3 traffic. Its source is a commented example of the connection hooks.
 
-It's also a commented example of an addon that works on connections (`next_layer`,
-`udp_start`) rather than on HTTP requests.
+### Good to know
 
-### Notes
+- Addons can only use Python's standard library and mitmproxy.
+- Anything they log with `logging` shows up in the live log and in
+  `~/Library/Logs/MitmTroll/mitmdump.log`.
+- Options go in `~/Library/Application Support/MitmTroll/mitmproxy/config.yaml` and take
+  effect when the proxy restarts.
 
-- What addons log goes to `~/Library/Logs/MitmTroll/mitmdump.log`.
-- Addon options can be set in `~/Library/Application Support/MitmTroll/mitmproxy/config.yaml`.
-  They take effect when the proxy restarts.
-- The bundled mitmproxy is a self-contained build, so addons can only use Python's standard
-  library and mitmproxy itself.
+## Tools
 
-## More tools
+The `…` button in the menu opens:
 
-The `…` button in the menu opens a row of tools:
-
-- **mitmweb** switches the proxy from mitmdump to
-  [mitmweb](https://docs.mitmproxy.org/stable/tools-mitmweb/) and opens it in the browser.
-  Addons, decrypted hosts and keys stay the same, and the WireGuard tunnel reconnects by
-  itself. mitmweb keeps every flow in memory, so MitmTroll switches back to mitmdump once
-  no browser tab has had mitmweb open for five minutes, and whenever MitmTroll restarts.
-  mitmweb only listens on the Mac itself (127.0.0.1:8081) and asks for a token, which
-  MitmTroll passes along.
-- **Live Log** shows mitmproxy's output as it happens, including what addons log. The same
-  output goes to `~/Library/Logs/MitmTroll/mitmdump.log`, with the WireGuard private key
-  left out.
-- **GitHub** opens this repository.
-- **Uninstall** removes MitmTroll and everything it created, after asking: the Homebrew
-  service, formula, tap and cached downloads, the keys and certificate, the bundled
-  mitmproxy, settings, synced repositories, logs and the GitHub token. A custom addon folder
-  is kept. Remove the WireGuard tunnel and the certificate on your devices yourself.
+- **mitmweb**, mitmproxy's web interface, on `127.0.0.1:8081` with a token. MitmTroll
+  switches back to mitmdump once no browser tab has had it open for five minutes.
+- **Live Log**, mitmproxy's output as it happens, without the WireGuard private key.
+- **Uninstall**, which removes everything MitmTroll created except a custom addon folder.
+  Remove the tunnel and the certificate on your devices yourself.
 
 ## Files
 
@@ -149,66 +154,50 @@ The `…` button in the menu opens a row of tools:
 | `~/Library/Application Support/MitmTroll/mitmproxy` | mitmproxy's CA and WireGuard keys |
 | `~/Library/Application Support/MitmTroll/runtime` | the unpacked mitmproxy release |
 | `~/Library/Application Support/MitmTroll/Addons` | the default addon folder |
-| `~/Library/Application Support/MitmTroll/addons.json` | addon settings: folder, repositories, switches |
+| `~/Library/Application Support/MitmTroll/addons.json` | addon settings |
 | `~/Library/Application Support/MitmTroll/github` | repositories synced from GitHub |
 | login keychain, item "MitmTroll GitHub token" | the GitHub token |
-| `~/Library/Logs/MitmTroll/mitmdump.log` | mitmproxy's output, rotated at 5 MB into `mitmdump.log.1` |
-| `$(brew --prefix)/var/log/mitmtroll.log` | MitmTroll's own output when run as a service |
+| `~/Library/Logs/MitmTroll/mitmdump.log` | mitmproxy's output, rotated at 5 MB |
+| `$(brew --prefix)/var/log/mitmtroll.log` | MitmTroll's own output as a service |
 
 ## Development
 
 ```sh
 swift run                  # uses MITMTROLL_MITMDUMP, or the mitmproxy a bundled build unpacked
 scripts/bundle.sh          # builds build/MitmTroll.app with the pinned mitmproxy release
-scripts/brew-local.sh      # installs this working tree through the Homebrew formula
+scripts/brew-local.sh      # installs the working tree through the real formula
 scripts/brew-local.sh --remove
 ```
 
-`brew-local.sh` runs the real formula from a local tap, with the source taken from the
-working tree instead of GitHub. Use it to test packaging changes, or to install on a Mac
-without access to the repository. Start the service with
-`brew services start local/mitmtroll/mitmtroll`. Running the script again reinstalls and
-restarts the service if it's running.
+After `brew-local.sh`, start the service with
+`brew services start local/mitmtroll/mitmtroll`.
 
-How mitmproxy is shipped: [scripts/bundle.sh](scripts/bundle.sh) puts the official release
-archive into the app unchanged, and the app unpacks it on first launch
-([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)). Homebrew rewrites and
-re-signs every Mach-O file in a keg after installing it. If mitmproxy were unpacked during the
-install, that would break its notarized signature.
+- **The formula must build with the Command Line Tools alone.** Their SDK lacks SwiftUI's
+  macro plugin, so don't use `@State`, `@Entry` or `#Preview`. Use `@Observable` models or
+  `@StateObject` instead. Check with
+  `DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build`.
+- **mitmproxy is unpacked on first launch, not during the install**
+  ([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)), because Homebrew
+  re-signs every binary in a keg, which would break mitmproxy's notarization.
+- **To update mitmproxy**, change the version and checksums in both
+  [scripts/bundle.sh](scripts/bundle.sh) and [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
 
-The formula has to build with the Command Line Tools alone, and their SDK lacks the plugin for
-SwiftUI's macros. So don't use `@State`, `@Entry` or `#Preview`. Use `@Observable` models or
-`@StateObject` instead. To check that a change still builds there, run:
+See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
-```sh
-DEVELOPER_DIR=/Library/Developer/CommandLineTools swift build
-```
+## Ideas
 
-When updating mitmproxy, change the version and checksums in both
-[scripts/bundle.sh](scripts/bundle.sh) and [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
-
-## To be planned
-
-- **Raspberry Pi as host.** A small, always-on Linux box would make a good tunnel endpoint.
-  mitmproxy runs there, but MitmTroll as it is doesn't: it would need a headless service
-  (systemd) with a small web interface for the QR code, addons and log, built on the same
-  ideas (addon folder, `#!hostname`, Block QUIC, inspector).
+- **Raspberry Pi as host:** a headless Linux service with a small web interface for the QR
+  code, addons and log.
 
 ## Use responsibly
 
-MitmTroll decrypts and changes network traffic. Use it only on devices you own and for
-traffic you are allowed to intercept, and keep to the laws that apply to you and the terms
-of the services involved.
-
-Addons are Python code that runs with your user's rights and sees everything MitmTroll
-decrypts. Only add addons from sources you trust, and read them before you do.
+Use MitmTroll only on devices you own and for traffic you are allowed to intercept, and
+keep to the laws that apply to you and the terms of the services involved. Addons
+run with your user's rights and see everything MitmTroll decrypts, so only add addons you
+trust and have read.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
-
-MitmTroll is an independent project and is not affiliated with, endorsed by or supported
-by the mitmproxy project or its developers. It downloads the official, unmodified
-[mitmproxy](https://github.com/mitmproxy/mitmproxy) release, which is MIT-licensed as well,
-and runs it as a separate program. Please report problems with MitmTroll here, not to the
-mitmproxy project. "mitmproxy" is used only to name the software MitmTroll runs.
+MIT, see [LICENSE](LICENSE). MitmTroll downloads the official, unmodified
+[mitmproxy](https://github.com/mitmproxy/mitmproxy) release (also MIT) and runs it as a
+separate program. Please report MitmTroll's problems here, not to the mitmproxy project.
