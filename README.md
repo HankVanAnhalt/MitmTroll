@@ -9,13 +9,30 @@ certificates in apps that opt in, so most app traffic stays encrypted there.
 > MitmTroll is an independent project. It is not affiliated with, endorsed by or
 > supported by the mitmproxy project or its developers.
 
-MitmTroll is built for a Mac that stays on, such as a Mac mini:
+## Features
 
-- mitmdump is restarted when it exits unexpectedly.
-- When installed as a Homebrew service, MitmTroll starts at login and launchd restarts it
-  after a crash.
-- The Mac is kept from sleeping while the proxy is enabled. The display can still sleep,
-  and the screen can be locked.
+- **WireGuard endpoint in the menu bar.** Start and pause the proxy with one click, and
+  connect an iPhone or iPad by scanning a QR code or copying the tunnel config.
+- **Selective decryption.** Only the hosts your enabled addons ask for are decrypted.
+  Everything else passes through untouched, so apps that pin their certificates keep
+  working.
+- **Addons from three sources:** built-in ones, a local folder that is watched for
+  changes, and GitHub repositories, including private ones with a token in the keychain.
+  Each addon has its own switch. See [Addons](#addons).
+- **Block QUIC**, a built-in addon that makes apps fall back from HTTP/3 to TCP for
+  decrypted hosts, which mitmproxy handles more reliably.
+- **mitmweb on demand.** Switch to mitmproxy's web interface to inspect flows. MitmTroll
+  switches back to mitmdump by itself once mitmweb has been closed for five minutes.
+- **Live log** of mitmproxy's and the addons' output, also written to a rotating log file.
+- **Built for a Mac that stays on**, such as a Mac mini:
+  - mitmdump is restarted when it exits unexpectedly.
+  - When installed as a Homebrew service, MitmTroll starts at login and launchd restarts
+    it after a crash.
+  - The Mac is kept from sleeping while the proxy is enabled. The display can still
+    sleep, and the screen can be locked.
+- **Installed from source with Homebrew.** No Apple Developer ID and no Xcode needed, and
+  mitmproxy is the official notarized release, pinned by version and checksum.
+- **Complete uninstall** from the menu, which removes everything MitmTroll created.
 
 ## Install
 
