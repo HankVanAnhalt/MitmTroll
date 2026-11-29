@@ -152,10 +152,6 @@ struct ConnectView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 220)
-                Button("Copy Config") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(config, forType: .string)
-                }
             }
         } else {
             Text("Waiting for mitmproxy…")
