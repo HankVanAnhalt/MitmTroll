@@ -1,0 +1,313 @@
+import AppKit
+import Observation
+
+/// Runs mitmproxy in WireGuard mode as a child process and keeps it alive.
+///
+/// Normally that's mitmdump. While the inspector is open, it's mitmweb instead, with the
+/// same addons, hosts and keys, plus a web interface showing every flow.
+@MainActor @Observable
+final class ProxyService {
+    enum State: Equatable {
+        case stopped
+        case starting
+        case running
+        case restarting(String)
+        case failed(String)
+    }
+
+    static let wireGuardPort = 51820
+
+    private(set) var state: State = .stopped
+    /// What the user asked for. Unexpected exits are only retried while this is true.
+    private(set) var isEnabled = false
+
+    struct Configuration: Equatable {
+        /// Addon files, passed to mitmdump as `-s`.
+        var scripts: [String] = []
+        /// Patterns for mitmproxy's `allow_hosts`: only these hosts are decrypted.
+        var allowHosts: [String] = []
+    }
+
+    /// mitmproxy reloads an addon when its file changes, but anything else here takes a restart.
+    @ObservationIgnored var configuration = Configuration() {
+        didSet {
+            if configuration != oldValue, isEnabled { restart() }
+        }
+    }
+
+    /// Whether mitmweb runs instead of mitmdump. Not kept across launches on purpose: mitmweb
+    /// holds every flow in memory, which would add up on a Mac that runs for months.
+    private(set) var isInspecting = false
+    /// mitmweb's address including its login token, once it's up.
+    private(set) var inspectorURL: URL?
+
+    /// Recent output, for the Live Log window.
+    let log = LogStore()
+
+    /// mitmweb switches back to mitmdump after this long without a browser tab open.
+    static let inspectorIdleTimeout: Duration = .seconds(300)
+
+    @ObservationIgnored private var opensInspectorWhenReady = false
+    @ObservationIgnored private var inspectorWatch: Task<Void, Never>?
+    @ObservationIgnored private var tool = MitmproxyRuntime.Tool.mitmdump
+    @ObservationIgnored private lazy var output = MitmproxyOutput { [weak self] lines in
+        // mitmweb announces its address, including a fresh login token, on startup.
+        let inspectorURL = lines.lazy
+            .filter { $0.contains("Web server listening at") }
+            .compactMap { $0.firstMatch(of: #/https?://\S+/#).flatMap { URL(string: String($0.output)) } }
+            .first
+        Task { @MainActor in
+            self?.log.append(lines)
+            if let inspectorURL { self?.inspectorDidStart(at: inspectorURL) }
+        }
+    }
+    @ObservationIgnored private var process: Process?
+    @ObservationIgnored private var isLaunching = false
+    @ObservationIgnored private var startedAt = Date.distantPast
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var restartTask: Task<Void, Never>?
+    @ObservationIgnored private var sleepActivity: NSObjectProtocol?
+
+    func start() {
+        isEnabled = true
+        // Keep the Mac awake while the tunnel is up; the display may still sleep.
+        if sleepActivity == nil {
+            sleepActivity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiated, reason: "MitmTroll keeps the WireGuard tunnel available")
+        }
+        launch()
+    }
+
+    func stop() {
+        isEnabled = false
+        isInspecting = false
+        inspectorURL = nil
+        opensInspectorWhenReady = false
+        inspectorWatch?.cancel()
+        restartTask?.cancel()
+        restartTask = nil
+        terminateChild()
+        state = .stopped
+        if let sleepActivity {
+            ProcessInfo.processInfo.endActivity(sleepActivity)
+            self.sleepActivity = nil
+        }
+    }
+
+    /// Switches to mitmweb if needed and opens it in the browser.
+    func openInspector() {
+        if isInspecting, process != nil, let inspectorURL {
+            NSWorkspace.shared.open(inspectorURL)
+            return
+        }
+        isInspecting = true
+        opensInspectorWhenReady = true
+        if isEnabled { restart() } else { start() }
+    }
+
+    /// Switches back to mitmdump.
+    private func closeInspector() {
+        guard isInspecting else { return }
+        isInspecting = false
+        inspectorURL = nil
+        opensInspectorWhenReady = false
+        inspectorWatch?.cancel()
+        if isEnabled { restart() }
+    }
+
+    private func inspectorDidStart(at url: URL) {
+        guard isInspecting else { return }
+        inspectorURL = url
+        if opensInspectorWhenReady {
+            opensInspectorWhenReady = false
+            NSWorkspace.shared.open(url)
+        }
+        watchInspector(port: url.port ?? 8081)
+    }
+
+    /// mitmweb holds every flow in memory, so it shouldn't run for weeks unnoticed. Its web
+    /// interface keeps a connection open while a browser tab shows it; once there has been
+    /// none for `inspectorIdleTimeout`, switch back to mitmdump.
+    private func watchInspector(port: Int) {
+        inspectorWatch?.cancel()
+        inspectorWatch = Task { [weak self] in
+            var lastSeen = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard let self, self.isInspecting, !Task.isCancelled else { return }
+                guard let pid = self.process?.processIdentifier else { continue }
+                if await Self.hasConnections(pid: pid, port: port) {
+                    lastSeen = .now
+                } else if ContinuousClock.now - lastSeen > Self.inspectorIdleTimeout {
+                    self.closeInspector()
+                    return
+                }
+            }
+        }
+    }
+
+    /// Whether `pid` has an established TCP connection on `port`.
+    private nonisolated static func hasConnections(pid: Int32, port: Int) async -> Bool {
+        await Task.detached {
+            let lsof = Process()
+            lsof.executableURL = URL(filePath: "/usr/sbin/lsof")
+            lsof.arguments = ["-a", "-p", "\(pid)", "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-t"]
+            let pipe = Pipe()
+            lsof.standardOutput = pipe
+            lsof.standardError = FileHandle.nullDevice
+            // If lsof can't run, assume a browser is connected rather than closing on a guess.
+            guard (try? lsof.run()) != nil else { return true }
+            let output = pipe.fileHandleForReading.readDataToEndOfFile()
+            lsof.waitUntilExit()
+            return !output.isEmpty
+        }.value
+    }
+
+    private func restart() {
+        restartTask?.cancel()
+        restartTask = nil
+        terminateChild()
+        failures = 0
+        launch()
+    }
+
+    private func launch() {
+        guard process == nil, !isLaunching else { return }
+        isLaunching = true
+        if state == .stopped { state = .starting }
+        let tool: MitmproxyRuntime.Tool = isInspecting ? .mitmweb : .mitmdump
+        Task {
+            // The first launch after an install or upgrade unpacks mitmproxy, keep that off the main thread.
+            let located = await Task.detached { Result { try MitmproxyRuntime.executable(tool) } }.value
+            isLaunching = false
+            guard isEnabled, process == nil else { return }
+            switch located {
+            case .success(let executable?): spawn(executable, as: tool)
+            case .success(nil): state = .failed("\(tool.rawValue) not found")
+            case .failure(let error): scheduleRestart(reason: error.localizedDescription)
+            }
+        }
+    }
+
+    private func spawn(_ executable: URL, as tool: MitmproxyRuntime.Tool) {
+        do {
+            try Paths.createDirectories()
+            Self.killStaleChild()
+
+            let child = Process()
+            child.executableURL = executable
+            var arguments = [
+                "--mode", "wireguard@\(Self.wireGuardPort)",
+                "--set", "confdir=\(Paths.confdir.path)",
+            ]
+            arguments += configuration.allowHosts.flatMap { ["--allow-hosts", $0] }
+            arguments += configuration.scripts.flatMap { ["-s", $0] }
+            if tool == .mitmweb {
+                // MitmTroll opens the browser itself, with the address read from the output.
+                arguments += ["--set", "web_open_browser=false"]
+            }
+            child.arguments = arguments
+
+            let terminal = try output.makeTerminal()
+            child.standardInput = FileHandle.nullDevice
+            child.standardOutput = terminal
+            child.standardError = terminal
+            child.terminationHandler = { [weak self] child in
+                let pid = child.processIdentifier
+                let status = child.terminationStatus
+                Task { @MainActor in self?.childDidExit(pid: pid, status: status) }
+            }
+            defer {
+                // The child has its own copy. Closing ours lets the reader notice when it exits.
+                try? terminal.close()
+            }
+            try child.run()
+
+            process = child
+            self.tool = tool
+            inspectorURL = nil
+            startedAt = .now
+            state = .running
+            try? String(child.processIdentifier).write(to: Paths.pidFile, atomically: true, encoding: .utf8)
+        } catch {
+            scheduleRestart(reason: error.localizedDescription)
+        }
+    }
+
+    private func childDidExit(pid: Int32, status: Int32) {
+        // Ignore exits we caused ourselves (terminateChild clears `process` first).
+        guard let process, process.processIdentifier == pid else { return }
+        self.process = nil
+        try? FileManager.default.removeItem(at: Paths.pidFile)
+        guard isEnabled else { return }
+        scheduleRestart(reason: "\(tool.rawValue) exited with status \(status)")
+    }
+
+    private func scheduleRestart(reason: String) {
+        // A run that lasted a while counts as healthy, so start backing off from scratch.
+        if Date.now.timeIntervalSince(startedAt) > 60 { failures = 0 }
+        failures += 1
+        let delay = min(30, 1 << min(failures, 5))
+        state = .restarting("\(reason), retrying in \(delay)s")
+        restartTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, self.isEnabled else { return }
+            self.launch()
+        }
+    }
+
+    private func terminateChild() {
+        guard let child = process else { return }
+        process = nil
+        child.terminate()
+        Self.waitForExit(of: child.processIdentifier)
+        try? FileManager.default.removeItem(at: Paths.pidFile)
+    }
+
+    /// A child left behind by a crashed MitmTroll would keep the WireGuard port busy.
+    private static func killStaleChild() {
+        guard let text = try? String(contentsOf: Paths.pidFile, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0,
+              let name = processName(of: pid), ["mitmdump", "mitmweb"].contains(name)
+        else { return }
+        kill(pid, SIGTERM)
+        waitForExit(of: pid)
+    }
+
+    /// Waits up to three seconds for `pid` to exit, then kills it.
+    private static func waitForExit(of pid: Int32) {
+        let deadline = Date.now.addingTimeInterval(3)
+        while kill(pid, 0) == 0, Date.now < deadline {
+            usleep(50_000)
+        }
+        if kill(pid, 0) == 0 { kill(pid, SIGKILL) }
+    }
+
+    private static func processName(of pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 256)
+        guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+    }
+}
+
+enum Paths {
+    static let support = URL.applicationSupportDirectory.appending(path: "MitmTroll")
+    static let confdir = support.appending(path: "mitmproxy")
+    static let pidFile = support.appending(path: "mitmdump.pid")
+    static let logFile = URL.libraryDirectory.appending(path: "Logs/MitmTroll/mitmdump.log")
+
+    /// A file from Support/ that scripts/bundle.sh copies into the app's Resources, such as
+    /// the Addons folder. `swift run` has no bundle and uses the source tree.
+    static func supportFile(_ name: String) -> URL? {
+        let candidates = [
+            Bundle.main.resourceURL?.appending(path: name),
+            URL(filePath: #filePath).deletingLastPathComponent()
+                .appending(path: "../../Support").appending(path: name).standardizedFileURL,
+        ]
+        return candidates.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func createDirectories() throws {
+        try FileManager.default.createDirectory(at: confdir, withIntermediateDirectories: true)
+    }
+}

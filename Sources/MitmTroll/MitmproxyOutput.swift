@@ -1,0 +1,120 @@
+import Foundation
+
+/// Reads mitmproxy's output through a pseudo-terminal and appends it to the log file.
+///
+/// Python buffers output to pipes and files in large blocks, so log lines would show up
+/// minutes late or only when mitmproxy exits. The usual fix, PYTHONUNBUFFERED, is ignored by
+/// the bundled PyInstaller build. Output to a terminal, though, Python flushes line by line,
+/// so mitmproxy writes to a pseudo-terminal that this class reads. mitmproxy then adds color
+/// codes, which are stripped before writing.
+///
+/// The log is rotated whenever it grows past 5 MB, so it stays small on a Mac that runs for months.
+final class MitmproxyOutput: @unchecked Sendable {
+    /// Called with new lines of output, at most five times a second, on a background queue.
+    private let onLines: @Sendable ([String]) -> Void
+    // Everything below is only touched on `queue`.
+    private let queue = DispatchQueue(label: "MitmTroll.output")
+    private var file: FileHandle?
+    private var size = 0
+    /// Incomplete lines per pseudo-terminal.
+    private var pending: [Int32: Data] = [:]
+    /// Lines not yet passed to `onLines`.
+    private var batch: [String] = []
+
+    private static let maxSize = 5_000_000
+
+    init(onLines: @escaping @Sendable ([String]) -> Void) {
+        self.onLines = onLines
+    }
+
+    /// Creates a pseudo-terminal and starts reading it. Pass the returned handle to the child
+    /// as stdout and stderr, then close it once the child has started.
+    func makeTerminal() throws -> FileHandle {
+        var primary: Int32 = -1
+        var secondary: Int32 = -1
+        guard openpty(&primary, &secondary, nil, nil, nil) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        // Keep line endings as they are; a terminal would turn "\n" into "\r\n".
+        var attributes = termios()
+        tcgetattr(secondary, &attributes)
+        attributes.c_oflag &= ~tcflag_t(OPOST)
+        tcsetattr(secondary, TCSANOW, &attributes)
+
+        let source = DispatchSource.makeReadSource(fileDescriptor: primary, queue: queue)
+        source.setEventHandler { [self] in
+            var buffer = [UInt8](repeating: 0, count: 16_384)
+            let count = read(primary, &buffer, buffer.count)
+            // 0 or an error (EIO) once every process holding the terminal has exited.
+            guard count > 0 else {
+                source.cancel()
+                return
+            }
+            receive(Data(buffer[..<count]), from: primary)
+        }
+        source.setCancelHandler { [self] in
+            if let rest = pending.removeValue(forKey: primary), !rest.isEmpty {
+                write(String(decoding: rest, as: UTF8.self))
+            }
+            close(primary)
+        }
+        source.resume()
+        return FileHandle(fileDescriptor: secondary, closeOnDealloc: true)
+    }
+
+    private func receive(_ data: Data, from terminal: Int32) {
+        var buffer = (pending[terminal] ?? Data()) + data
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            write(String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self))
+            buffer = Data(buffer[buffer.index(after: newline)...])
+        }
+        pending[terminal] = buffer
+    }
+
+    private func write(_ rawLine: String) {
+        var line = rawLine
+            .replacing(#/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/#, with: "")
+            .replacing("\r", with: "")
+        // mitmproxy prints the WireGuard client config on startup. Its private key lets anyone
+        // use the tunnel, and logs get shared, e.g. in bug reports. The QR code in the menu
+        // has the complete config.
+        if line.hasPrefix("PrivateKey = ") {
+            line = "PrivateKey = (hidden, see the QR code in the menu)"
+        }
+        let data = Data((line + "\n").utf8)
+        if file == nil || size + data.count > Self.maxSize {
+            openFile(rotating: file != nil)
+        }
+        file?.write(data)
+        size += data.count
+
+        // Busy proxies print many lines a second; hand them over in batches.
+        batch.append(line)
+        if batch.count == 1 {
+            queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                let lines = batch
+                batch = []
+                onLines(lines)
+            }
+        }
+    }
+
+    private func openFile(rotating: Bool) {
+        let fm = FileManager.default
+        let log = Paths.logFile
+        try? file?.close()
+        file = nil
+        try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let existing = (try? fm.attributesOfItem(atPath: log.path)[.size] as? Int) ?? 0
+        if rotating || existing > Self.maxSize {
+            let previous = log.appendingPathExtension("1")
+            try? fm.removeItem(at: previous)
+            try? fm.moveItem(at: log, to: previous)
+        }
+        if !fm.fileExists(atPath: log.path) {
+            fm.createFile(atPath: log.path, contents: nil)
+        }
+        file = try? FileHandle(forWritingTo: log)
+        size = Int((try? file?.seekToEnd()) ?? 0)
+    }
+}

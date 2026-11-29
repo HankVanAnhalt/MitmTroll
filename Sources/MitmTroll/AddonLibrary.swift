@@ -1,0 +1,556 @@
+import AppKit
+import Observation
+
+/// An addon found in the addon folder or in a GitHub repository.
+struct AddonFile: Identifiable, Equatable {
+    /// Source and file name, e.g. "folder/Example.py" or "github:owner/repo/Example.py".
+    let id: String
+    let url: URL
+    /// "Addon Folder" or "owner/repo".
+    let source: String
+    let header: AddonHeader
+    let modified: Date
+
+    var name: String { header.name ?? url.deletingPathExtension().lastPathComponent }
+}
+
+/// The header at the top of an addon file:
+///
+///     #!name = Example
+///     #!desc = Rewrites the example API.
+///     #!hostname = api.example.com, *.cdn.example.com
+///
+/// `#!hostname` lists the hosts the addon needs decrypted. `*` matches any characters.
+struct AddonHeader: Equatable {
+    var name: String?
+    var description: String?
+    var hosts: [String] = []
+
+    /// Reads `#!key = value` lines from the comments at the top of the file. The first line
+    /// that isn't a comment (usually the docstring) ends the header.
+    init(fileAt url: URL) {
+        guard let handle = try? FileHandle(forReadingFrom: url),
+              let data = try? handle.read(upToCount: 16_384)
+        else { return }
+        try? handle.close()
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = line.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            guard line.hasPrefix("#") else { break }
+            guard line.hasPrefix("#!"), let equals = line.firstIndex(of: "=") else { continue }
+            let key = line[line.index(line.startIndex, offsetBy: 2)..<equals].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+            switch key {
+            case "name": name = value
+            case "desc": description = value
+            case "hostname":
+                hosts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            default: break
+            }
+        }
+    }
+
+    /// Hosts as patterns for mitmproxy's `allow_hosts`, which searches "host:port".
+    /// A host without a port matches any port.
+    var allowHostPatterns: [String] {
+        hosts.map { host in
+            let hasPort = host.range(of: #":\d+$"#, options: .regularExpression) != nil
+            let escaped = NSRegularExpression.escapedPattern(for: host.lowercased())
+                .replacingOccurrences(of: "\\*", with: "[^:]*")
+                .replacingOccurrences(of: "\\?", with: "[^:]")
+            return "^\(escaped)" + (hasPort ? "$" : #":\d+$"#)
+        }
+    }
+}
+
+/// A GitHub repository whose files are synced into Application Support.
+struct GitHubRepo: Codable, Identifiable, Equatable {
+    var owner: String
+    var repo: String
+    /// Branch or tag; nil means the default branch.
+    var ref: String?
+    /// Folder within the repository that holds the addons; "" for the top level.
+    var subdirectory = ""
+    var updatedAt: Date?
+
+    var id: String { "\(owner)/\(repo)" }
+
+    /// Accepts "owner/repo", github.com/<owner>/<repo> and github.com/<owner>/<repo>/tree/<ref>[/<folder>].
+    /// Refs containing "/" aren't supported.
+    init?(url text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String]
+        if let url = URL(string: text), let host = url.host()?.lowercased() {
+            guard host == "github.com" || host == "www.github.com" else { return nil }
+            parts = url.pathComponents.filter { $0 != "/" }
+        } else {
+            parts = text.split(separator: "/").map(String.init)
+            guard parts.count == 2 else { return nil }
+        }
+        guard parts.count >= 2 else { return nil }
+        owner = parts[0]
+        repo = parts[1].hasSuffix(".git") ? String(parts[1].dropLast(4)) : parts[1]
+        if parts.count >= 4, parts[2] == "tree" {
+            ref = parts[3]
+            subdirectory = parts[4...].joined(separator: "/")
+        } else if parts.count > 2 {
+            return nil
+        }
+    }
+
+    var tarballURL: URL? {
+        URL(string: "https://api.github.com/repos/\(owner)/\(repo)/tarball" + (ref.map { "/\($0)" } ?? ""))
+    }
+
+    var label: String {
+        id + (ref.map { " @ \($0)" } ?? "") + (subdirectory.isEmpty ? "" : " / \(subdirectory)")
+    }
+
+    /// The subfolder of the addon folder that MitmTroll syncs this repository into.
+    var folderName: String { "\(owner)-\(repo)" }
+}
+
+/// Addon folder, GitHub repositories and the addons found in them.
+@MainActor @Observable
+final class AddonLibrary {
+    struct Settings: Codable, Equatable {
+        /// nil means the default folder in Application Support.
+        var folder: String?
+        var repos: [GitHubRepo] = []
+        /// Addons switched off. New addons start switched on.
+        var disabled: Set<String> = []
+    }
+
+    private(set) var settings = Settings()
+    private(set) var addons: [AddonFile] = []
+    private(set) var hasToken = false
+    private(set) var syncing: Set<String> = []
+    /// Last sync error per repository.
+    private(set) var errors: [String: String] = [:]
+    /// Errors not tied to one repository.
+    var message: String?
+
+    /// Called when what mitmdump has to load changes.
+    @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored private var fingerprint: [String: Date] = [:]
+    @ObservationIgnored private var timer: Timer?
+    /// Moves an old token file into the keychain and checks for a token, once at launch.
+    @ObservationIgnored private var tokenSetup: Task<Void, Never>?
+    /// The token, read from the keychain at most once per launch: reading may make macOS ask
+    /// for permission, and repositories syncing at the same time should share that one question.
+    @ObservationIgnored private var tokenRead: Task<String?, Error>?
+
+    static let defaultFolder = Paths.support.appending(path: "Addons")
+    private static let settingsFile = Paths.support.appending(path: "addons.json")
+    /// Where earlier versions synced repositories. They now go into the addon folder.
+    private static let legacyReposFolder = Paths.support.appending(path: "github")
+    /// Where earlier versions kept the token. It now lives in the keychain (see GitHubToken).
+    private static let legacyTokenFile = Paths.support.appending(path: "github-token")
+
+    init() {
+        if let data = try? Data(contentsOf: Self.settingsFile) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            settings = (try? decoder.decode(Settings.self, from: data)) ?? Settings()
+        }
+        try? FileManager.default.createDirectory(at: Self.defaultFolder, withIntermediateDirectories: true)
+        // Synced again into the addon folder at launch.
+        try? FileManager.default.removeItem(at: Self.legacyReposFolder)
+        rescan()
+        tokenSetup = Task {
+            let file = Self.legacyTokenFile
+            hasToken = await Task.detached {
+                try? GitHubToken.migrate(from: file)
+                return GitHubToken.exists()
+            }.value
+        }
+    }
+
+    var folder: URL { settings.folder.map { URL(filePath: $0) } ?? Self.defaultFolder }
+
+    /// The managed subfolder of the addon folder that holds a synced repository.
+    func directory(of repo: GitHubRepo) -> URL {
+        folder.appending(path: repo.folderName)
+    }
+
+    /// Things to know about the chosen addon folder, for the addons window.
+    var folderWarnings: [String] {
+        var warnings: [String] = []
+        if hasRepos, Self.isInGitRepository(folder) {
+            warnings.append("This folder is inside a Git repository. The synced repositories show up there as untracked folders; add them to .gitignore.")
+        }
+        let path = folder.path
+        if path.contains("/Library/Mobile Documents/") || path.contains("/Library/CloudStorage/") || path.contains("/Dropbox/") {
+            warnings.append("This folder syncs through a cloud service. Changes reach every Mac that uses it, and mitmproxy reloads them there too. Editing on two Macs at once can create conflict copies, which load as extra addons.")
+        }
+        return warnings
+    }
+
+    private static func isInGitRepository(_ url: URL) -> Bool {
+        var directory = url.standardizedFileURL
+        while directory.path != "/" {
+            if FileManager.default.fileExists(atPath: directory.appending(path: ".git").path) { return true }
+            directory = directory.deletingLastPathComponent()
+        }
+        return false
+    }
+
+    /// What mitmdump needs: the enabled addons and the hosts they may see decrypted.
+    var proxyConfiguration: ProxyService.Configuration {
+        let enabled = addons.filter(isEnabled)
+        // mitm.it serves the certificate for installation and must always be decrypted.
+        let hosts = ["^mitm\\.it:\\d+$"] + enabled.flatMap(\.header.allowHostPatterns)
+        var seen = Set<String>()
+        return ProxyService.Configuration(
+            scripts: enabled.map(\.url.path),
+            allowHosts: hosts.filter { seen.insert($0).inserted })
+    }
+
+    func isEnabled(_ addon: AddonFile) -> Bool { !settings.disabled.contains(addon.id) }
+
+    func setEnabled(_ addon: AddonFile, _ isEnabled: Bool) {
+        if isEnabled { settings.disabled.remove(addon.id) } else { settings.disabled.insert(addon.id) }
+        save()
+    }
+
+    /// What switching to another addon folder involves, for asking the user first.
+    struct FolderChange {
+        let from: URL
+        let to: URL
+        /// Everything in the current folder, including the synced repositories.
+        let items: [String]
+        /// Items whose name the new folder already has; they'd stay where they are.
+        let conflicts: [String]
+        /// False if one folder is inside the other, so moving would move a folder into itself.
+        let canMove: Bool
+
+        var changesFolder: Bool { from.standardizedFileURL != to.standardizedFileURL }
+    }
+
+    func folderChange(to url: URL?) -> FolderChange {
+        let from = folder.standardizedFileURL
+        let to = (url ?? Self.defaultFolder).standardizedFileURL
+        let fm = FileManager.default
+        let items = ((try? fm.contentsOfDirectory(atPath: from.path)) ?? [])
+            .filter { $0 != ".DS_Store" }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let conflicts = items.filter { fm.fileExists(atPath: to.appending(path: $0).path) }
+        let nested = to.path.hasPrefix(from.path + "/") || from.path.hasPrefix(to.path + "/")
+        return FolderChange(from: from, to: to, items: items, conflicts: conflicts, canMove: !nested)
+    }
+
+    /// Switches to another addon folder (nil: the default one).
+    ///
+    /// With `moveAddons`, everything in the current folder moves along, except items whose
+    /// name the new folder already has. Without, MitmTroll stops using the current folder and
+    /// its synced repositories, but deletes nothing: everything stays there, and the
+    /// repositories can be added again.
+    /// Returns the names that couldn't be moved.
+    @discardableResult
+    func changeFolder(to url: URL?, moveAddons: Bool) -> [String] {
+        let change = folderChange(to: url)
+        guard change.changesFolder else { return [] }
+        let fm = FileManager.default
+        var notMoved: [String] = []
+        if moveAddons, change.canMove {
+            try? fm.createDirectory(at: change.to, withIntermediateDirectories: true)
+            for item in change.items {
+                do {
+                    try fm.moveItem(at: change.from.appending(path: item), to: change.to.appending(path: item))
+                } catch {
+                    notMoved.append(item)
+                }
+            }
+        } else {
+            settings.repos = []
+            errors = [:]
+            // Switches belong to addons that are no longer there; keep only the built-in ones'.
+            settings.disabled = settings.disabled.filter { $0.hasPrefix("builtin/") }
+        }
+        settings.folder = url?.path
+        save()
+        rescan()
+        return notMoved
+    }
+
+    /// Checks for added, removed and changed files every two seconds. mitmproxy reloads a
+    /// changed file by itself; MitmTroll only restarts it when the list of files or their
+    /// hosts change.
+    func startWatching() {
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rescanIfChanged() }
+        }
+    }
+
+    /// Where addons come from, in the order they're listed and loaded:
+    /// - built-in example addons shipped with the app (Support/Addons in the source tree)
+    /// - the .py files directly in the addon folder
+    /// - each subfolder of the addon folder, one level deep; names starting with "_" or "."
+    ///   are skipped, so they can hold helper modules
+    /// - each synced repository, in its managed subfolder (see `directory(of:)`)
+    private var sources: [(key: String, label: String, directory: URL)] {
+        let builtIn = Paths.supportFile("Addons").map { [(key: "builtin", label: "Built-in", directory: $0)] } ?? []
+        let managed = Set(settings.repos.map(\.folderName))
+        let subfolders = ((try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            .filter { url in
+                let name = url.lastPathComponent
+                return (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                    && !name.hasPrefix("_") && !name.hasPrefix(".") && !managed.contains(name)
+            }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        return builtIn
+            + [(key: "folder", label: "Addon Folder", directory: folder)]
+            + subfolders.map { (key: "folder:\($0.lastPathComponent)", label: $0.lastPathComponent, directory: $0) }
+            + settings.repos.map { repo in
+                (key: "github:\(repo.id)", label: repo.id,
+                 directory: directory(of: repo).appending(path: repo.subdirectory))
+            }
+    }
+
+    func rescan() {
+        var found: [AddonFile] = []
+        var fingerprint: [String: Date] = [:]
+        for source in sources {
+            for file in Self.addonFiles(in: source.directory) {
+                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                fingerprint[file.path] = modified
+                found.append(AddonFile(
+                    id: "\(source.key)/\(file.lastPathComponent)", url: file, source: source.label,
+                    header: AddonHeader(fileAt: file), modified: modified))
+            }
+        }
+        self.fingerprint = fingerprint
+        if found != addons {
+            addons = found
+            onChange?()
+        }
+    }
+
+    private func rescanIfChanged() {
+        var current: [String: Date] = [:]
+        for source in sources {
+            for file in Self.addonFiles(in: source.directory) {
+                current[file.path] = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            }
+        }
+        if current != fingerprint { rescan() }
+    }
+
+    /// Top-level .py files. Names starting with "_" or "." are skipped, so a folder can hold
+    /// helper modules that addons import.
+    private static func addonFiles(in directory: URL) -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names
+            .filter { $0.hasSuffix(".py") && !$0.hasPrefix("_") && !$0.hasPrefix(".") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .map { directory.appending(path: $0) }
+    }
+
+    // MARK: GitHub
+
+    var hasRepos: Bool { !settings.repos.isEmpty }
+
+    /// Returns false if the URL isn't usable or the download failed (see `message`).
+    func addRepo(_ text: String) async -> Bool {
+        message = nil
+        guard var repo = GitHubRepo(url: text) else {
+            message = "Paste a repository link like https://github.com/owner/repo or https://github.com/owner/repo/tree/main/addons"
+            return false
+        }
+        guard !settings.repos.contains(where: { $0.id == repo.id }) else {
+            message = "\(repo.id) is already in the list."
+            return false
+        }
+        // A sync makes the folder match the repository and deletes everything else in it.
+        guard !FileManager.default.fileExists(atPath: directory(of: repo).path) else {
+            message = "The addon folder already has a folder named “\(repo.folderName)”. Rename or remove it, then add the repository again."
+            return false
+        }
+        do {
+            try await GitHub.sync(repo, into: directory(of: repo), token: token())
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+        repo.updatedAt = .now
+        settings.repos.append(repo)
+        save()
+        rescan()
+        return true
+    }
+
+    func sync(_ id: String) async {
+        guard let repo = settings.repos.first(where: { $0.id == id }), !syncing.contains(id) else { return }
+        syncing.insert(id)
+        defer { syncing.remove(id) }
+        do {
+            try await GitHub.sync(repo, into: directory(of: repo), token: token())
+            errors[id] = nil
+            if let index = settings.repos.firstIndex(where: { $0.id == id }) {
+                settings.repos[index].updatedAt = .now
+                save()
+            }
+            rescan()
+        } catch {
+            errors[id] = error.localizedDescription
+        }
+    }
+
+    func syncAll() async {
+        await withTaskGroup(of: Void.self) { group in
+            for repo in settings.repos {
+                group.addTask { await self.sync(repo.id) }
+            }
+        }
+    }
+
+    func removeRepo(_ id: String) {
+        if let repo = settings.repos.first(where: { $0.id == id }) {
+            try? FileManager.default.removeItem(at: directory(of: repo))
+        }
+        settings.repos.removeAll { $0.id == id }
+        settings.disabled = settings.disabled.filter { !$0.hasPrefix("github:\(id)/") }
+        errors[id] = nil
+        save()
+        rescan()
+    }
+
+    /// Saves the token for private repositories in the keychain; an empty string removes it.
+    func saveToken(_ token: String) async {
+        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        message = nil
+        await tokenSetup?.value
+        do {
+            // Replacing an item an older build created makes macOS ask, so stay off the main thread.
+            try await Task.detached {
+                if token.isEmpty { try GitHubToken.delete() } else { try GitHubToken.save(token) }
+            }.value
+            tokenRead = Task { token.isEmpty ? nil : token }
+        } catch {
+            message = "Couldn't save the token: \(error.localizedDescription)"
+        }
+        hasToken = await Task.detached { GitHubToken.exists() }.value
+    }
+
+    private func token() async throws -> String? {
+        await tokenSetup?.value
+        let read = tokenRead ?? Task.detached { try GitHubToken.read() }
+        tokenRead = read
+        do {
+            return try await read.value
+        } catch {
+            tokenRead = nil  // e.g. access denied: ask again on the next sync
+            throw error
+        }
+    }
+
+    private func save() {
+        do {
+            try FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(settings).write(to: Self.settingsFile, options: .atomic)
+        } catch {
+            message = "Couldn't save the addon settings: \(error.localizedDescription)"
+        }
+        onChange?()
+    }
+}
+
+enum GitHub {
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// Downloads the repository and mirrors it into `destination`.
+    ///
+    /// Files are replaced one by one, and only when they changed: mitmproxy reloads a changed
+    /// addon by itself, but drops an addon for good if its file is missing even briefly, so
+    /// swapping the whole folder isn't an option.
+    static func sync(_ repo: GitHubRepo, into destination: URL, token: String?) async throws {
+        let archive = try await downloadTarball(repo, token: token)
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appending(path: "mitmtroll-\(UUID().uuidString)")
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        let tarball = staging.appending(path: "repo.tar.gz")
+        try archive.write(to: tarball)
+
+        let tar = Process()
+        tar.executableURL = URL(filePath: "/usr/bin/tar")
+        tar.arguments = ["-xzf", tarball.path, "-C", staging.path]
+        try tar.run()
+        tar.waitUntilExit()
+        guard tar.terminationStatus == 0 else { throw Failure(errorDescription: "Couldn't unpack the repository.") }
+        try fm.removeItem(at: tarball)
+
+        // GitHub's archive holds a single folder named "<owner>-<repo>-<commit>".
+        guard let root = try fm.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil).first else {
+            throw Failure(errorDescription: "The repository archive is empty.")
+        }
+        if !repo.subdirectory.isEmpty,
+           !fm.fileExists(atPath: root.appending(path: repo.subdirectory).path) {
+            throw Failure(errorDescription: "The folder “\(repo.subdirectory)” doesn't exist in \(repo.id).")
+        }
+        try mirror(root, to: destination)
+    }
+
+    private static func downloadTarball(_ repo: GitHubRepo, token: String?) async throws -> Data {
+        guard let url = repo.tarballURL else { throw Failure(errorDescription: "Invalid repository.") }
+        // GitHub allows caching, and URLSession would then answer a sync with an old archive,
+        // even for a different token.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch status {
+        case 200:
+            return data
+        case 401:
+            throw Failure(errorDescription: "GitHub rejected the token.")
+        case 403, 429:
+            throw Failure(errorDescription: "GitHub refused the request (\(status)). Without a token, GitHub allows 60 requests per hour.")
+        case 404:
+            throw Failure(errorDescription: token == nil
+                ? "\(repo.id) not found. For a private repository, save a token first."
+                : "\(repo.id) not found. Check the link and that the token can read this repository.")
+        default:
+            throw Failure(errorDescription: "GitHub answered with status \(status).")
+        }
+    }
+
+    /// Makes `destination` match `source`, writing only files that changed, each atomically.
+    private static func mirror(_ source: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        let wanted = Set(relativeFiles(in: source))
+        for path in wanted {
+            let data = try Data(contentsOf: source.appending(path: path))
+            let target = destination.appending(path: path)
+            if (try? Data(contentsOf: target)) == data { continue }
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: target, options: .atomic)
+        }
+        for path in relativeFiles(in: destination) where !wanted.contains(path) {
+            try? fm.removeItem(at: destination.appending(path: path))
+        }
+    }
+
+    private static func relativeFiles(in directory: URL) -> [String] {
+        let base = directory.standardizedFileURL.path + "/"
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        else { return [] }
+        return enumerator.compactMap { item in
+            guard let url = item as? URL,
+                  (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            else { return nil }
+            return String(url.standardizedFileURL.path.dropFirst(base.count))
+        }
+    }
+}
