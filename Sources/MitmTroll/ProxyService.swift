@@ -57,7 +57,7 @@ final class ProxyService {
             .compactMap { $0.firstMatch(of: #/https?://\S+/#).flatMap { URL(string: String($0.output)) } }
             .first
         Task { @MainActor in
-            self?.log.append(lines)
+            self?.log.append(lines.map(MitmproxyOutput.redact))
             if let inspectorURL { self?.inspectorDidStart(at: inspectorURL) }
         }
     }

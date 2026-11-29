@@ -162,7 +162,8 @@ The `…` button in the menu opens:
 
 - **mitmweb**, mitmproxy's web interface, on `127.0.0.1:8081` with a token. MitmTroll
   switches back to mitmdump once no browser tab has had it open for five minutes.
-- **Live Log**, mitmproxy's output as it happens, without the WireGuard private key.
+- **Live Log**, mitmproxy's output as it happens, without the WireGuard private key
+  and mitmweb's token.
 - **Uninstall**, which removes everything MitmTroll created except a custom addon folder.
   Remove the tunnel and the certificate on your iOS device yourself.
 

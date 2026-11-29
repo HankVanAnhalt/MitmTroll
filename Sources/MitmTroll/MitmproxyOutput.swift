@@ -11,6 +11,7 @@ import Foundation
 /// The log is rotated whenever it grows past 5 MB, so it stays small on a Mac that runs for months.
 final class MitmproxyOutput: @unchecked Sendable {
     /// Called with new lines of output, at most five times a second, on a background queue.
+    /// The lines are complete, with nothing hidden; pass them through `redact` before showing them.
     private let onLines: @Sendable ([String]) -> Void
     // Everything below is only touched on `queue`.
     private let queue = DispatchQueue(label: "MitmTroll.output")
@@ -71,17 +72,25 @@ final class MitmproxyOutput: @unchecked Sendable {
         pending[terminal] = buffer
     }
 
+    /// Hides secrets that mitmproxy prints, because logs get shared, e.g. in bug reports.
+    static func redact(_ line: String) -> String {
+        // The WireGuard client config, printed on startup. Its private key lets anyone use the
+        // tunnel. The QR code in the menu has the complete config.
+        if line.hasPrefix("PrivateKey = ") {
+            return "PrivateKey = (hidden, see the QR code in the menu)"
+        }
+        // mitmweb's address with its login token. MitmTroll opens mitmweb with it.
+        if line.contains("Web server listening at") {
+            return line.replacing(#/token=[^&\s]+/#, with: "token=(hidden)")
+        }
+        return line
+    }
+
     private func write(_ rawLine: String) {
-        var line = rawLine
+        let line = rawLine
             .replacing(#/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/#, with: "")
             .replacing("\r", with: "")
-        // mitmproxy prints the WireGuard client config on startup. Its private key lets anyone
-        // use the tunnel, and logs get shared, e.g. in bug reports. The QR code in the menu
-        // has the complete config.
-        if line.hasPrefix("PrivateKey = ") {
-            line = "PrivateKey = (hidden, see the QR code in the menu)"
-        }
-        let data = Data((line + "\n").utf8)
+        let data = Data((Self.redact(line) + "\n").utf8)
         if file == nil || size + data.count > Self.maxSize {
             openFile(rotating: file != nil)
         }
