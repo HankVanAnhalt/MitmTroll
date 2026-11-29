@@ -1,6 +1,8 @@
 class Mitmtroll < Formula
   desc "Menu bar app that runs mitmproxy as a WireGuard endpoint"
   homepage "https://github.com/HankVanAnhalt/MitmTroll"
+  url "https://github.com/HankVanAnhalt/MitmTroll/archive/refs/tags/v0.1.0.tar.gz"
+  sha256 "dfc96e53f8c2e2b253cd5fbf95a87521763a469320f6ce59e45d93765cf67305"
   license "MIT"
   head "https://github.com/HankVanAnhalt/MitmTroll.git", branch: "main"
 
