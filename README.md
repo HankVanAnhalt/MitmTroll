@@ -54,6 +54,9 @@ mitmproxy itself is the official notarized release, pinned by version and checks
 
 The device has to be on the same network as the Mac, or you forward UDP port 51820 to it.
 
+All devices share one tunnel configuration, so only one of them can be connected at a
+time. Turn the tunnel off on one device before you turn it on on another.
+
 ## Addons
 
 Addons are what MitmTroll is for. They're ordinary
@@ -71,15 +74,29 @@ Save this as `Example.py` in the addon folder (Addons window › Show):
 #!desc = Marks responses from the example API.
 #!hostname = api.example.com
 
-from mitmproxy import http
+from mitmproxy import ctx, http
+
+
+def load(loader):
+    loader.add_option("example_tag", str, "MitmTroll", "Value of the x-seen-by header.")
 
 
 def response(flow: http.HTTPFlow) -> None:
-    flow.response.headers["x-seen-by"] = "MitmTroll"
+    flow.response.headers["x-seen-by"] = ctx.options.example_tag
 ```
 
 MitmTroll picks it up automatically, decrypts `api.example.com` and calls `response`
 for every response from it. When you edit the file, mitmproxy reloads it.
+
+`load` defines an option, so the tag can be changed without editing the code. Options go
+in `~/Library/Application Support/MitmTroll/mitmproxy/config.yaml`:
+
+```yaml
+example_tag: my-test
+```
+
+Then pause and resume the proxy. mitmproxy's own options can be set there too, except
+mode, decrypted hosts and addons, which MitmTroll sets.
 
 ### The header
 
@@ -138,8 +155,6 @@ to see an app's HTTP/3 traffic. Its source is a commented example of the connect
 - Addons can only use Python's standard library and mitmproxy.
 - Anything they log with `logging` shows up in the live log and in
   `~/Library/Logs/MitmTroll/mitmdump.log`.
-- Options go in `~/Library/Application Support/MitmTroll/mitmproxy/config.yaml` and take
-  effect when the proxy restarts.
 
 ## Tools
 
@@ -149,7 +164,7 @@ The `…` button in the menu opens:
   switches back to mitmdump once no browser tab has had it open for five minutes.
 - **Live Log**, mitmproxy's output as it happens, without the WireGuard private key.
 - **Uninstall**, which removes everything MitmTroll created except a custom addon folder.
-  Remove the tunnel and the certificate on your devices yourself.
+  Remove the tunnel and the certificate on your iOS device yourself.
 
 ## Files
 
