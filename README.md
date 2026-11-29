@@ -11,6 +11,8 @@ trusts such certificates in apps that opt in.
 > MitmTroll is an independent project, not affiliated with, endorsed by or supported by the
 > mitmproxy project.
 
+![MitmTroll's addons window and menu](docs/screenshot.png)
+
 ## Features
 
 - **Python addons** that hook into mitmproxy to inspect, change, block or answer requests.
@@ -76,7 +78,7 @@ def response(flow: http.HTTPFlow) -> None:
     flow.response.headers["x-seen-by"] = "MitmTroll"
 ```
 
-MitmTroll picks it up within two seconds, decrypts `api.example.com` and calls `response`
+MitmTroll picks it up automatically, decrypts `api.example.com` and calls `response`
 for every response from it. When you edit the file, mitmproxy reloads it.
 
 ### The header
@@ -109,19 +111,21 @@ methods of a class listed in `addons = [...]`. See mitmproxy's
 
 ### Where addons come from
 
-MitmTroll loads every top-level `.py` file from:
+MitmTroll loads `.py` files from:
 
 - **Built-in addons** in [Support/Addons](Support/Addons), which double as examples.
-- **The addon folder**, by default `~/Library/Application Support/MitmTroll/Addons`. You
-  can point it at a clone of your own addon repository.
+- **The addon folder**, by default `~/Library/Application Support/MitmTroll/Addons`, and
+  its subfolders, one level deep. You can point it at a clone of your own addon
+  repository.
 - **GitHub repositories**, e.g. `https://github.com/owner/repo` or
-  `…/tree/main/addons` for one folder. They sync at startup and when you click sync.
-  Private repositories need a fine-grained token with read-only access to "Contents".
-  It's kept in your keychain. After every update macOS asks whether MitmTroll may use
-  it: choose "Always Allow".
+  `…/tree/main/addons` for one folder. Each is synced into a subfolder of the addon
+  folder named `owner-repo`, which is overwritten on every sync. They sync at startup and
+  when you click sync. Private repositories need a fine-grained token with read-only
+  access to "Contents". It's kept in your keychain. After every update macOS asks whether
+  MitmTroll may use it: choose "Always Allow".
 
-Files starting with `_` are skipped, so helper modules can sit next to the addons that
-import them.
+Files and subfolders starting with `_` are skipped, so helper modules can sit next to the
+addons that import them.
 
 ### Built-in: Block QUIC
 
@@ -153,9 +157,8 @@ The `…` button in the menu opens:
 | --- | --- |
 | `~/Library/Application Support/MitmTroll/mitmproxy` | mitmproxy's CA and WireGuard keys |
 | `~/Library/Application Support/MitmTroll/runtime` | the unpacked mitmproxy release |
-| `~/Library/Application Support/MitmTroll/Addons` | the default addon folder |
+| `~/Library/Application Support/MitmTroll/Addons` | the default addon folder, including synced repositories |
 | `~/Library/Application Support/MitmTroll/addons.json` | addon settings |
-| `~/Library/Application Support/MitmTroll/github` | repositories synced from GitHub |
 | login keychain, item "MitmTroll GitHub token" | the GitHub token |
 | `~/Library/Logs/MitmTroll/mitmdump.log` | mitmproxy's output, rotated at 5 MB |
 | `$(brew --prefix)/var/log/mitmtroll.log` | MitmTroll's own output as a service |
