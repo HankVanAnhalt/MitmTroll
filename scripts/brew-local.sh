@@ -32,8 +32,10 @@ rm -rf "$work/mitmtroll"
 sha256=$(shasum -a 256 "$work/mitmtroll.tar.gz" | cut -d' ' -f1)
 
 # A plain directory is enough for a tap; `brew tap-new` would turn on developer mode.
+# The formula's own url and sha256 (two spaces deep, unlike the resources') and its head
+# give way to the local tarball.
 mkdir -p "$tap/Formula"
-sed -e "s|^  head .*|  url \"file://$PWD/$work/mitmtroll.tar.gz\"\\
+sed -e '/^  url /d' -e '/^  sha256 /d' -e "s|^  head .*|  url \"file://$PWD/$work/mitmtroll.tar.gz\"\\
   sha256 \"$sha256\"\\
   version \"local\"|" Formula/mitmtroll.rb > "$tap/Formula/mitmtroll.rb"
 
