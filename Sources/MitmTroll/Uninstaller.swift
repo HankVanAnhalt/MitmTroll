@@ -44,7 +44,7 @@ enum Uninstaller {
         var lines = [
             homebrew != nil
                 ? "• MitmTroll itself, its Homebrew service and tap"
-                : "• Not installed with Homebrew: the app itself stays where it is",
+                : "• Not the app itself: this is a development build, not installed with Homebrew",
             "• The WireGuard keys and the mitmproxy certificate. Devices set up with them stop working.",
             "• The bundled mitmproxy, settings, synced GitHub repositories and logs",
             "• The GitHub token in your keychain",
