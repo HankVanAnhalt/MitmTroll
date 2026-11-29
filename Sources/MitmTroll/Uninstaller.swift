@@ -54,7 +54,7 @@ enum Uninstaller {
         } else {
             lines.append("• The addon folder, including any addons you put there")
         }
-        lines.append("\nRemove the WireGuard tunnel and the mitmproxy certificate on your devices yourself.")
+        lines.append("\nRemove the WireGuard tunnel and the mitmproxy certificate on your iOS device yourself.")
         return lines.joined(separator: "\n")
     }
 
