@@ -1,0 +1,108 @@
+import Foundation
+import Testing
+@testable import MitmTroll
+
+struct GitHubRepoTests {
+    @Test func shortForm() throws {
+        let repo = try #require(GitHubRepo(url: "owner/repo"))
+        #expect(repo.owner == "owner")
+        #expect(repo.repo == "repo")
+        #expect(repo.ref == nil)
+        #expect(repo.subdirectory == "")
+        #expect(repo.folderName == "owner-repo")
+    }
+
+    @Test func linksToTheRepository() throws {
+        let repo = try #require(GitHubRepo(url: " https://github.com/owner/repo.git\n"))
+        #expect(repo.repo == "repo")
+        #expect(GitHubRepo(url: "https://www.github.com/owner/repo") != nil)
+    }
+
+    @Test func linkToAFolderOnATag() throws {
+        let repo = try #require(GitHubRepo(url: "https://github.com/owner/repo/tree/v1.0/addons/extra"))
+        #expect(repo.ref == "v1.0")
+        #expect(repo.subdirectory == "addons/extra")
+        #expect(repo.tarballURL?.absoluteString == "https://api.github.com/repos/owner/repo/tarball/v1.0")
+    }
+
+    @Test(arguments: [
+        "owner",
+        "https://gitlab.com/owner/repo",
+        "https://github.com/owner/repo/blob/main/Addon.py",
+        "https://github.com/owner/repo/tree/main/../../elsewhere",
+        "https://github.com/owner/repo/tree/main/./addons",
+        "owner/..",
+    ])
+    func rejects(_ text: String) {
+        #expect(GitHubRepo(url: text) == nil)
+    }
+}
+
+struct EndpointTests {
+    @Test(arguments: [
+        ("", nil),
+        ("  ", nil),
+        ("203.0.113.7", "203.0.113.7:51820"),
+        (" vpn.example.com ", "vpn.example.com:51820"),
+        ("vpn.example.com:1234", "vpn.example.com:1234"),
+        ("2001:db8::1", "[2001:db8::1]:51820"),
+        ("[2001:db8::1]", "[2001:db8::1]:51820"),
+        ("[2001:db8::1]:1234", "[2001:db8::1]:1234"),
+    ] as [(String, String?)])
+    func addsThePortWhenMissing(typed: String, expected: String?) {
+        #expect(WireGuard.endpoint(typed, defaultPort: 51820) == expected)
+    }
+}
+
+struct UpdaterTests {
+    @Test func readsTheReleaseFromTheFormula() {
+        let formula = """
+            class Mitmtroll < Formula
+              url "https://github.com/HankVanAnhalt/MitmTroll/archive/refs/tags/v0.12.3.tar.gz"
+            """
+        #expect(Updater.releaseVersion(inFormula: formula) == "0.12.3")
+        #expect(Updater.releaseVersion(inFormula: "class Mitmtroll < Formula") == nil)
+    }
+
+    @Test func comparesReleasesNumerically() {
+        #expect(Updater.isNewer("0.5.0", than: "0.4.0"))
+        #expect(Updater.isNewer("0.10.0", than: "0.9.0"))
+        #expect(!Updater.isNewer("0.4.0", than: "0.4.0"))
+        #expect(!Updater.isNewer("0.4.0", than: "0.10.0"))
+    }
+
+    @Test func comparesCommits() {
+        let sha = "f266c18c820f0123456789abcdef0123456789ab"
+        #expect(!Updater.isNewer(commit: sha, than: "HEAD-f266c18"))
+        #expect(!Updater.isNewer(commit: sha, than: "HEAD-F266C18"))
+        #expect(Updater.isNewer(commit: sha, than: "HEAD-0bc396a"))
+    }
+}
+
+struct NewRepositoryAddonTests {
+    @Test func firstScanKeepsExistingSwitches() {
+        var settings = AddonLibrary.Settings()
+        let changed = settings.switchOffNewRepositoryAddons(among: ["builtin/BlockQUIC.py", "github:o/r/Ads.py"])
+        #expect(changed)
+        #expect(settings.disabled.isEmpty)
+        #expect(settings.seen == ["github:o/r/Ads.py"])
+    }
+
+    @Test func newAddonsFromRepositoriesStartSwitchedOff() {
+        var settings = AddonLibrary.Settings()
+        settings.seen = ["github:o/r/Ads.py"]
+        let changed = settings.switchOffNewRepositoryAddons(
+            among: ["github:o/r/Ads.py", "github:o/r/New.py", "folder/Mine.py"])
+        #expect(changed)
+        #expect(settings.disabled == ["github:o/r/New.py"], "only the repository's new addon")
+        #expect(settings.seen == ["github:o/r/Ads.py", "github:o/r/New.py"])
+    }
+
+    @Test func switchedOnAddonsStayOn() {
+        var settings = AddonLibrary.Settings()
+        settings.seen = ["github:o/r/Ads.py"]
+        let changed = settings.switchOffNewRepositoryAddons(among: ["github:o/r/Ads.py"])
+        #expect(!changed)
+        #expect(settings.disabled.isEmpty)
+    }
+}

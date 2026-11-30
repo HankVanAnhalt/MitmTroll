@@ -60,16 +60,31 @@ final class Updater {
             // GitHub answers with just the commit hash for this media type.
             let sha = try await fetch("https://api.github.com/repos/\(Self.repository)/commits/main",
                                       accept: "application/vnd.github.sha")
-            let installed = version.dropFirst("HEAD-".count)
-            return sha.hasPrefix(installed) ? nil : "HEAD-\(sha.prefix(7))"
+            return Self.isNewer(commit: sha, than: version) ? "HEAD-\(sha.prefix(7))" : nil
         }
         // The formula on main is what `brew upgrade` installs, so ask it rather than the tags.
         let formula = try await fetch("https://raw.githubusercontent.com/\(Self.repository)/main/Formula/mitmtroll.rb")
-        guard let match = formula.firstMatch(of: #/refs/tags/v(\d+\.\d+\.\d+)\.tar\.gz/#) else {
+        guard let latest = Self.releaseVersion(inFormula: formula) else {
             throw Failure(errorDescription: "The formula on GitHub names no version.")
         }
-        let latest = String(match.1)
-        return latest.compare(version, options: .numeric) == .orderedDescending ? latest : nil
+        return Self.isNewer(latest, than: version) ? latest : nil
+    }
+
+    /// The version whose archive the formula installs, e.g. "0.4.0".
+    nonisolated static func releaseVersion(inFormula formula: String) -> String? {
+        formula.firstMatch(of: #/refs/tags/v(\d+\.\d+\.\d+)\.tar\.gz/#).map { String($0.1) }
+    }
+
+    /// Whether release `latest` is newer than `installed`, comparing each number, so that
+    /// 0.10.0 comes after 0.9.0.
+    nonisolated static func isNewer(_ latest: String, than installed: String) -> Bool {
+        latest.compare(installed, options: .numeric) == .orderedDescending
+    }
+
+    /// Whether `sha`, the latest commit on main, isn't the one `installed` ("HEAD-1a2b3c4") was built from.
+    nonisolated static func isNewer(commit sha: String, than installed: String) -> Bool {
+        let built = installed.dropFirst("HEAD-".count)
+        return built.isEmpty || !sha.lowercased().hasPrefix(built.lowercased())
     }
 
     private func fetch(_ address: String, accept: String? = nil) async throws -> String {

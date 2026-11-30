@@ -19,6 +19,7 @@ fail() { echo "$*" >&2; exit 1; }
 echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "The version must look like 1.2.3."
 [ "$(git branch --show-current)" = main ] || fail "Not on main."
 [ -z "$(git status --porcelain)" ] || fail "There are uncommitted changes."
+scripts/check-mitmproxy-pin.sh >/dev/null || fail "The scripts and the formula pin different mitmproxy releases. See scripts/check-mitmproxy-pin.sh."
 git fetch --quiet origin main --tags
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main differs from origin/main. Pull or push first."
 

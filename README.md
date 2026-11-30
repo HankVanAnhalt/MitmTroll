@@ -200,6 +200,11 @@ MitmTroll loads `.py` files from:
   access to "Contents". It's kept in your keychain. After every update macOS asks whether
   MitmTroll may use it: choose "Always Allow".
 
+Addons from a repository are someone else's code. New ones, whether from adding the
+repository or from a later sync, start switched off: read them, then switch them on.
+Changes to addons that are on take effect with every sync, though. So rather than a
+branch, link to a tag, e.g. `…/tree/v1.0`, and switch to a newer tag once you've read it.
+
 Files and subfolders starting with `_` are skipped, so helper modules can sit next to the
 addons that import them.
 
@@ -267,13 +272,35 @@ both use UDP port 51820, so only one can run at a time.
 - **mitmproxy is unpacked on first launch, not during the install**
   ([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)), because Homebrew
   re-signs every binary in a keg, which would break mitmproxy's notarization.
-- **MitmTroll's own addons** are in [Support/Internal](Support/Internal): the split tunnel,
-  the loopback block and the activity record. They always load, after all other addons, and aren't listed in
-  the addons window, because switching them off would silently break the tunnel.
+- **MitmTroll's own addons** are in [Support/Internal](Support/Internal): the split
+  tunnel, the loopback block and the activity record. They always load, after all other
+  addons, and aren't listed in the addons window, because switching them off would
+  silently break the tunnel.
 - **To update mitmproxy**, change the version and checksums in both
-  [scripts/bundle.sh](scripts/bundle.sh) and [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
+  [scripts/mitmproxy-archive.sh](scripts/mitmproxy-archive.sh) and
+  [Formula/mitmtroll.rb](Formula/mitmtroll.rb). `check-mitmproxy-pin.sh` compares them,
+  and `release.sh` refuses to release while they differ.
 - **Releases** are tags like `v0.1.0`. `release.sh` tags `main`, then commits the tag's
   archive and checksum to the formula. Write the release notes on GitHub afterwards.
+
+### Tests
+
+```sh
+DEVELOPER_DIR=/Library/Developer/CommandLineTools swift test --scratch-path .build/clt
+scripts/test-addons.sh         # MitmTroll's own addons against the pinned mitmproxy
+scripts/check-mitmproxy-pin.sh # the scripts and the formula pin the same mitmproxy
+```
+
+The unit tests cover what decides what gets decrypted and loaded: addon headers, host
+patterns, repository links and the switches of new addons, plus endpoints and update
+checks. `test-addons.sh` runs mitmdump with the split tunnel, the loopback block and the
+activity record, and checks its DNS answers and connections. It needs `dig`, `curl` and
+internet access.
+
+GitHub Actions runs all three, with the Command Line Tools, on every push to `main`
+([.github/workflows/ci.yml](.github/workflows/ci.yml)). Locally, give the Command Line
+Tools their own `--scratch-path`: a build folder that Xcode has used makes them miss
+Swift Testing's macros.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 

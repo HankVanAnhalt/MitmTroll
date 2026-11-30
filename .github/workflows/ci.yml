@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    env:
+      # The Homebrew formula builds with the Command Line Tools alone, so build and test
+      # with them too, not with Xcode.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Unit tests
+        run: swift test
+
+      - name: mitmproxy pinned alike in the scripts and the formula
+        run: scripts/check-mitmproxy-pin.sh
+
+      - name: Built-in addons against mitmproxy
+        run: scripts/test-addons.sh
