@@ -149,28 +149,89 @@ struct MenuView: View {
 /// QR code and instructions for connecting an iPhone through the WireGuard app.
 struct ConnectView: View {
     let proxy: ProxyService
+    @StateObject private var settings = ConnectSettings()
+
+    private static let port = ProxyService.wireGuardPort
 
     var body: some View {
-        // Reading `proxy.state` re-renders once mitmdump is up and has written its keys.
-        if proxy.state == .running, let config = WireGuard.clientConfig(port: ProxyService.wireGuardPort),
-           let qrCode = WireGuard.qrCode(for: config) {
-            VStack(spacing: 8) {
+        VStack(spacing: 8) {
+            Picker("Route", selection: $settings.splitTunnel) {
+                Text("All traffic").tag(false)
+                Text("Decrypted hosts").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .help("Which traffic the device sends through the tunnel")
+
+            TextField("Endpoint", text: $settings.endpoint,
+                      prompt: Text(WireGuard.lanAddress().map { "\($0):\(Self.port)" } ?? "Endpoint"))
+                .textFieldStyle(.roundedBorder)
+                .help("Address devices connect to. Leave empty for this Mac's address on the local network, or enter a relay's public address.")
+
+            if proxy.state == .running, let config, let qrCode = WireGuard.qrCode(for: config) {
                 Image(nsImage: qrCode)
                     .interpolation(.none)
                     .resizable()
                     .frame(width: 220, height: 220)
-                Text("Scan with the WireGuard app. Then open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 220)
+                caption(settings.splitTunnel
+                    ? "Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet."
+                    : "All of the device's traffic goes through the tunnel.")
+                caption("Scan with the WireGuard app, again after changing the settings above. Then open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
+            } else {
+                caption(waitingText)
             }
-        } else {
-            Text("Waiting for mitmproxy…")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
+        .frame(width: 220)
+        .task(id: proxy.state) {
+            // mitmdump writes its keys shortly after it starts, and nothing else announces that.
+            while proxy.state == .running, config == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                settings.objectWillChange.send()
+            }
+        }
+    }
+
+    /// nil until mitmdump has written its keys.
+    private var config: String? {
+        WireGuard.clientConfig(
+            port: Self.port, splitTunnel: settings.splitTunnel,
+            endpoint: WireGuard.endpoint(settings.endpoint, defaultPort: Self.port))
+    }
+
+    private var waitingText: String {
+        switch proxy.state {
+        case .stopped: "The proxy is paused."
+        case .starting, .running: "Waiting for mitmproxy…"
+        case .restarting(let message), .failed(let message): "mitmproxy isn't running: \(message)"
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What goes into the QR code besides the keys, kept across launches.
+@MainActor
+final class ConnectSettings: ObservableObject {
+    private static let splitTunnelKey = "splitTunnel"
+    private static let endpointKey = "endpoint"
+
+    @Published var splitTunnel: Bool {
+        didSet { UserDefaults.standard.set(splitTunnel, forKey: Self.splitTunnelKey) }
+    }
+    /// As typed; empty means this Mac's LAN address.
+    @Published var endpoint: String {
+        didSet { UserDefaults.standard.set(endpoint, forKey: Self.endpointKey) }
+    }
+
+    init() {
+        splitTunnel = UserDefaults.standard.bool(forKey: Self.splitTunnelKey)
+        endpoint = UserDefaults.standard.string(forKey: Self.endpointKey) ?? ""
     }
 }
 

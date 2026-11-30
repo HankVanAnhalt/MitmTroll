@@ -26,6 +26,8 @@ final class ProxyService {
         var scripts: [String] = []
         /// Patterns for mitmproxy's `allow_hosts`: only these hosts are decrypted.
         var allowHosts: [String] = []
+        /// The same hosts without ports, for SplitTunnel.py.
+        var splitTunnelHosts: [String] = []
     }
 
     /// mitmproxy reloads an addon when its file changes, but anything else here takes a restart.
@@ -202,6 +204,11 @@ final class ProxyService {
             ]
             arguments += configuration.allowHosts.flatMap { ["--allow-hosts", $0] }
             arguments += configuration.scripts.flatMap { ["-s", $0] }
+            // Last, so that an addon answering a DNS lookup itself, e.g. to block a host, wins.
+            if let splitTunnel = Paths.supportFile("SplitTunnel.py") {
+                arguments += configuration.splitTunnelHosts.flatMap { ["--set", "split_tunnel_hosts=\($0)"] }
+                arguments += ["-s", splitTunnel.path]
+            }
             if tool == .mitmweb {
                 // MitmTroll opens the browser itself, with the address read from the output.
                 arguments += ["--set", "web_open_browser=false"]

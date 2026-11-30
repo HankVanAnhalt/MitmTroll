@@ -20,6 +20,9 @@ trusts such certificates in apps that opt in.
   Edits take effect within seconds. See [Addons](#addons).
 - **Selective decryption:** each addon names the hosts it needs, and only those are
   decrypted. Everything else passes through untouched, so unrelated apps keep working.
+- **Split tunnel:** optionally, devices send only DNS and the decrypted hosts through the
+  tunnel, and everything else goes straight to the internet. See
+  [What goes through the tunnel](#what-goes-through-the-tunnel).
 - **One-click proxy** in the menu bar. Devices connect by scanning a QR code.
 - **mitmweb on demand** to inspect flows, plus a live log.
 - **Runs unattended** on a Mac that stays on, such as a Mac mini: mitmproxy is restarted
@@ -57,10 +60,35 @@ mitmproxy itself is the official notarized release, pinned by version and checks
    Settings › General › VPN & Device Management, then turn on full trust under
    Settings › General › About › Certificate Trust Settings.
 
-The device has to be on the same network as the Mac, or you forward UDP port 51820 to it.
+The device has to be on the same network as the Mac, or reach it some other way: forward
+UDP port 51820 to the Mac, or relay that port through a server with a public address.
+Then enter that address under **Endpoint**, above the QR code, e.g. `203.0.113.7` or
+`vpn.example.com:51820`. Left empty, the QR code uses the Mac's address on the local
+network.
 
 All devices share one tunnel configuration, so only one of them can be connected at a
 time. Turn the tunnel off on one device before you turn it on on another.
+
+### What goes through the tunnel
+
+Above the QR code, choose what the device sends through the tunnel:
+
+- **All traffic:** everything. Addons see every connection. The tunnel only carries
+  IPv4, and while it's on, iOS doesn't use IPv6 at all.
+- **Decrypted hosts:** only DNS lookups and the hosts that enabled addons decrypt.
+  Everything else goes straight to the internet, at full speed and without going through
+  the Mac. Useful when the tunnel is slow, e.g. through a relay.
+
+Scan the QR code again after switching.
+
+Decrypted hosts reach the tunnel through DNS: for them, MitmTroll answers with a stand-in
+address from `198.18.0.0/15` and sends the connection on to the real host. It answers
+their IPv6 and HTTPS record lookups with no records, so that the device can't reach them
+another way. This happens with both settings. With **Decrypted hosts**:
+
+- Apps that look up addresses themselves, e.g. a browser with its own secure DNS setting,
+  reach decrypted hosts directly, past MitmTroll.
+- Addons see all DNS lookups, but only the connections to decrypted hosts.
 
 ## Addons
 
@@ -114,7 +142,8 @@ The `#!` lines come first, before any code or docstring:
   e.g. `example.com:8443`, to decrypt only that port.
 
 Only the hosts of enabled addons are decrypted. An addon without `#!hostname` still sees
-connections and DNS lookups, but no decrypted traffic.
+connections and DNS lookups, but no decrypted traffic. With the split tunnel, it only sees
+connections to hosts that other addons decrypt.
 
 ### Hooks
 
@@ -176,7 +205,7 @@ The `…` button in the menu opens:
 
 | Path | Contents |
 | --- | --- |
-| `~/Library/Application Support/MitmTroll/mitmproxy` | mitmproxy's CA and WireGuard keys |
+| `~/Library/Application Support/MitmTroll/mitmproxy` | mitmproxy's CA and WireGuard keys, and the split tunnel's stand-in addresses |
 | `~/Library/Application Support/MitmTroll/runtime` | the unpacked mitmproxy release |
 | `~/Library/Application Support/MitmTroll/Addons` | the default addon folder, including synced repositories |
 | `~/Library/Application Support/MitmTroll/addons.json` | addon settings |
@@ -196,6 +225,11 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
 
 After `brew-local.sh`, start the service with
 `brew services start local/mitmtroll/mitmtroll`.
+
+`swift run` has no mitmproxy of its own. It uses the one in `MITMTROLL_MITMDUMP`, or else
+the release that a bundled build unpacks into Application Support on its first launch. On
+a new Mac, run `scripts/bundle.sh` and open `build/MitmTroll.app` once, then quit it:
+both use UDP port 51820, so only one can run at a time.
 
 - **The formula must build with the Command Line Tools alone.** Their SDK lacks SwiftUI's
   macro plugin, so don't use `@State`, `@Entry` or `#Preview`. Use `@Observable` models or

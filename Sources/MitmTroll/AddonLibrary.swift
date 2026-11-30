@@ -55,11 +55,23 @@ struct AddonHeader: Equatable {
     var allowHostPatterns: [String] {
         hosts.map { host in
             let hasPort = host.range(of: #":\d+$"#, options: .regularExpression) != nil
-            let escaped = NSRegularExpression.escapedPattern(for: host.lowercased())
-                .replacingOccurrences(of: "\\*", with: "[^:]*")
-                .replacingOccurrences(of: "\\?", with: "[^:]")
-            return "^\(escaped)" + (hasPort ? "$" : #":\d+$"#)
+            return "^\(Self.pattern(for: host))" + (hasPort ? "$" : #":\d+$"#)
         }
+    }
+
+    /// Hosts as patterns for SplitTunnel.py, which matches host names from DNS lookups.
+    /// A host with a port gets routed through the tunnel on every port.
+    var splitTunnelPatterns: [String] {
+        hosts.map { host in
+            let name = host.replacingOccurrences(of: #":\d+$"#, with: "", options: .regularExpression)
+            return "^\(Self.pattern(for: name))$"
+        }
+    }
+
+    private static func pattern(for host: String) -> String {
+        NSRegularExpression.escapedPattern(for: host.lowercased())
+            .replacingOccurrences(of: "\\*", with: "[^:]*")
+            .replacingOccurrences(of: "\\?", with: "[^:]")
     }
 }
 
@@ -200,10 +212,16 @@ final class AddonLibrary {
         let enabled = addons.filter(isEnabled)
         // mitm.it serves the certificate for installation and must always be decrypted.
         let hosts = ["^mitm\\.it:\\d+$"] + enabled.flatMap(\.header.allowHostPatterns)
-        var seen = Set<String>()
+        let splitTunnelHosts = ["^mitm\\.it$"] + enabled.flatMap(\.header.splitTunnelPatterns)
         return ProxyService.Configuration(
             scripts: enabled.map(\.url.path),
-            allowHosts: hosts.filter { seen.insert($0).inserted })
+            allowHosts: Self.unique(hosts),
+            splitTunnelHosts: Self.unique(splitTunnelHosts))
+    }
+
+    private static func unique(_ patterns: [String]) -> [String] {
+        var seen = Set<String>()
+        return patterns.filter { seen.insert($0).inserted }
     }
 
     func isEnabled(_ addon: AddonFile) -> Bool { !settings.disabled.contains(addon.id) }
