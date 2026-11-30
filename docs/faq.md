@@ -22,9 +22,9 @@ changing the tunnel's settings keep it.
 
 ### Can several devices be connected at the same time?
 
-No. mitmproxy gives all devices the same tunnel configuration, and only the one that last
-sent something gets answers. Turn the tunnel off on one device before you turn it on on
-another.
+No. mitmproxy gives all devices the same key and tunnel address, so it can't tell them
+apart: it answers wherever the last packet came from, and the devices take the tunnel
+from each other. Turn the tunnel off on one device before you turn it on on another.
 
 ### Can I use MitmTroll on mobile data?
 
@@ -46,8 +46,8 @@ Everything else, including test-ipv6.com, goes straight to the internet, over IP
 your network has it. The decrypted hosts can't be reached over IPv6: MitmTroll answers
 their IPv6 lookups with no address.
 
-With **All traffic**, everything goes through the tunnel, which carries IPv4 only, and
-iOS doesn't use IPv6 at all.
+With **All traffic**, everything goes through the tunnel. It gives the device no IPv6
+address, so iOS doesn't use IPv6 while it's on.
 
 ### I switched to "Decrypted hosts", and an app still isn't filtered.
 
@@ -87,15 +87,15 @@ devices.
 ### What can someone with my QR code do?
 
 Use the tunnel, if they can reach its endpoint: browse the internet through your Mac, and
-reach devices on your network, such as the router. They can't reach services that only
+reach devices on your network, such as the router, as well as the Mac's own services that
+listen on the network, such as file or screen sharing. They can't reach services that only
 listen on the Mac itself (`127.0.0.1`). They also can't read what your own devices send:
-each connection to the tunnel is encrypted on its own. Make new keys if the QR code got
-out.
+WireGuard gives every connection keys of its own. Make new keys if the QR code got out.
 
 ### Can the relay server read my traffic?
 
 No. It passes on WireGuard packets that are encrypted between your device and mitmproxy
-on the Mac.
+on the Mac. It only sees when and how much your device sends, and from which address.
 
 ## Updates
 
@@ -108,8 +108,9 @@ Click the arrow behind `…` in the menu. Or run
 ### The update failed.
 
 MitmTroll keeps running in its old version. Homebrew's output is in
-`$TMPDIR/mitmtroll-update.log`, which the error message can open. A common cause is
-missing or outdated Command Line Tools: `xcode-select --install`.
+`$TMPDIR/mitmtroll-update.log`, which the error message can open. If the build failed,
+the Command Line Tools may be missing or outdated: `xcode-select --install`, or
+Software Update.
 
 ## Addons
 

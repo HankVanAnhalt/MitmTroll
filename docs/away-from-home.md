@@ -10,15 +10,19 @@ reach that port over the internet. How depends on your internet connection at ho
   ([option 1](#option-1-forward-the-port)).
 - **Your connection shares its IPv4 address with other customers (CGNAT):** nothing from
   outside gets in, so you need a relay ([option 2](#option-2-relay-through-a-small-server)).
-  CGNAT is the rule with mobile internet at home (LTE or 5G routers) and common with
-  DS-Lite, cable and fiber.
+  CGNAT is the rule with mobile internet at home (LTE or 5G routers) and with DS-Lite
+  connections, and some cable and fiber providers use it too.
 
 To tell, compare the IPv4 address your router shows for its internet connection with the
-one <https://ifconfig.co> shows on the Mac. If they differ, or the router's starts with
-`100.64.` to `100.127.`, you're behind CGNAT.
+one <https://ifconfig.co> shows on the Mac. If they differ, nothing from outside reaches
+your router. That's the case too if the router's address is in `100.64.0.0` to
+`100.127.255.255`, the range for CGNAT, or a private one such as `10.…` or `192.168.…`,
+which means there's another router in front of yours.
 
-Public IPv6 addresses don't help much: many providers, mobile ones in particular, block
-incoming connections to them, and the tunnel carries IPv4 only.
+IPv6 can work instead, as MitmTroll listens on IPv6 too. If the Mac has a public IPv6
+address and your router lets incoming connections through to it, enter that address as the
+endpoint, in brackets, e.g. `[2001:db8::1]`. But many providers, mobile ones in
+particular, block incoming IPv6 connections, and the device needs IPv6 wherever it is.
 
 ## Option 1: Forward the port
 
@@ -44,7 +48,8 @@ iPhone ──UDP 51820──▶ server ──tunnel, UDP 51821──▶ Mac (10.
 ```
 
 The server only ever sees WireGuard packets that are encrypted between the device and
-mitmproxy. It can't read or change your traffic.
+mitmproxy. It can't read or change your traffic, only see when and how much the device
+sends, and from which address.
 
 You need:
 
@@ -146,6 +151,8 @@ security updates by itself.
 
 ### If it doesn't work
 
+The checks below use `tcpdump`, which minimal installs lack: `apt install -y tcpdump`.
+
 | Symptom | Check |
 | --- | --- |
 | `wg show` shows no handshake | Run `tcpdump -ni any udp port 51821` on the server while you turn the Mac's tunnel off and on. No packets: the server's address or port, or a firewall. Packets but no handshake: the keys. `public key` under `interface` in `wg show` must be the `PublicKey` under `[Peer]` on the Mac, and `peer:` must be the Mac tunnel's public key. After fixing `wg0.conf`, run `systemctl restart wg-quick@wg0`. |
@@ -160,8 +167,8 @@ device is on mobile data, and longer still when your home connection is mobile i
 too.
 
 That also limits how fast a single connection can be. mitmproxy's WireGuard mode handles
-each TCP connection with a fixed 64 KB buffer, so a connection gets at most 64 KB per
-round trip:
+each TCP connection with a fixed 64 KB buffer (as of mitmproxy 12), so a connection gets
+at most 64 KB per round trip:
 
 | Round trip | At most, per connection |
 | --- | --- |

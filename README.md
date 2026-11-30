@@ -82,7 +82,8 @@ time. Turn the tunnel off on one device before you turn it on on another.
 
 The QR code holds the tunnel's private key. Anyone who has it can use the tunnel, as long
 as they can reach the endpoint, and through it everything the Mac can reach: the internet,
-your local network and its devices, such as the router. Don't share screenshots of it.
+your local network and its devices, such as the router, and the Mac's own services that
+listen on the network, such as file or screen sharing. Don't share screenshots of it.
 MitmTroll only shows it when you ask, and hides it again when you change a setting or
 close the panel.
 
@@ -101,8 +102,8 @@ devices. The mitmproxy certificate stays valid.
 
 Above the QR code, choose what the device sends through the tunnel:
 
-- **All traffic:** everything. Addons see every connection. The tunnel only carries
-  IPv4, and while it's on, iOS doesn't use IPv6 at all.
+- **All traffic:** everything. Addons see every connection. The tunnel gives the device
+  no IPv6 address, so iOS doesn't use IPv6 while it's on.
 - **Decrypted hosts:** only DNS lookups and the hosts that enabled addons decrypt.
   Everything else goes straight to the internet, at full speed and without going through
   the Mac, over IPv6 too where the network has it. Useful when the tunnel is slow, e.g.
