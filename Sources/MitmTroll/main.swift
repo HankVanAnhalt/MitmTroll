@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         proxy.start()
         addons.startWatching()
         activity.startWatching()
+        updater.startCheckingDaily()
         Task { await addons.syncAll() }
     }
 
@@ -99,7 +100,9 @@ struct MenuView: View {
                 }
                 RoundButton(systemImage: "qrcode", isActive: menu.panel == .connect) { menu.toggle(.connect) }
                 RoundButton(systemImage: "puzzlepiece.extension") { show(AddonsView.windowID) }
-                RoundButton(systemImage: "ellipsis", isActive: menu.panel == .tools) { menu.toggle(.tools) }
+                // The update button is in the tools, so point out an update here too.
+                RoundButton(systemImage: "ellipsis", isActive: menu.panel == .tools,
+                            hasBadge: updater.available != nil && menu.panel != .tools) { menu.toggle(.tools) }
                 RoundButton(systemImage: "power") { NSApplication.shared.terminate(nil) }
             }
 
@@ -172,10 +175,12 @@ struct MenuView: View {
             .help("MitmTroll on GitHub")
             // Development builds aren't installed with Homebrew and can't update themselves.
             if updater.homebrew != nil {
-                RoundButton(systemImage: updater.state == .idle ? "arrow.down.circle" : "hourglass") {
+                RoundButton(systemImage: updater.state == .idle ? "arrow.down.circle" : "hourglass",
+                            hasBadge: updater.available != nil && updater.state == .idle) {
                     Task { await updater.checkForUpdate() }
                 }
-                .help(updater.state == .updating ? "Updating…" : "Check for updates…")
+                .help(updater.state == .updating ? "Updating…"
+                    : updater.available.map { "Update to \($0)…" } ?? "Check for updates…")
             }
             RoundButton(systemImage: "trash") {
                 Uninstaller.confirmAndUninstall(proxy: proxy, addons: addons)
@@ -434,6 +439,8 @@ struct FitWindowToContent: NSViewRepresentable {
 struct RoundButton: View {
     let systemImage: String
     var isActive = false
+    /// A dot in the corner, for something new, such as an update.
+    var hasBadge = false
     let action: () -> Void
     @StateObject private var hovering = Flag()
 
@@ -446,6 +453,11 @@ struct RoundButton: View {
                 .background(Circle().fill(isActive
                     ? Color.accentColor.opacity(hovering.value ? 0.25 : 0.15)
                     : Color.primary.opacity(hovering.value ? 0.1 : 0)))
+                .overlay(alignment: .topTrailing) {
+                    if hasBadge {
+                        Circle().fill(Color.red).frame(width: 9, height: 9).offset(x: -5, y: 5)
+                    }
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

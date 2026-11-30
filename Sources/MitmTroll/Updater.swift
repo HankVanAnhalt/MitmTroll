@@ -16,8 +16,11 @@ final class Updater {
     }
 
     private(set) var state = State.idle
+    /// A newer version or commit that a check found, e.g. "0.6.0" or "HEAD-1a2b3c4".
+    private(set) var available: String?
     /// nil for a development build, which can't update itself.
     let homebrew = HomebrewInstall.current
+    @ObservationIgnored private var dailyCheck: Timer?
     /// "0.4.0" for a release, "HEAD-1a2b3c4" for a build of main, "dev" for `swift run`.
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 
@@ -25,6 +28,29 @@ final class Updater {
     private static let repository = "HankVanAnhalt/MitmTroll"
 
     private var isHead: Bool { version.hasPrefix("HEAD-") }
+
+    /// Checks for a newer version once a day, so that the menu can point it out. The first
+    /// check waits a minute: a Mac that has just started or woken up may not be online yet.
+    func startCheckingDaily() {
+        guard homebrew != nil, dailyCheck == nil else { return }
+        dailyCheck = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.checkQuietly() }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(60))
+            await checkQuietly()
+        }
+    }
+
+    /// Without asking or reporting errors. A failed check keeps what the last one found.
+    private func checkQuietly() async {
+        guard state == .idle else { return }
+        do {
+            available = try await newerVersion()
+        } catch {
+            return
+        }
+    }
 
     /// Looks for a newer version and offers to install it.
     func checkForUpdate() async {
@@ -39,6 +65,7 @@ final class Updater {
             return
         }
         state = .idle
+        available = newer
         guard let newer else {
             Self.alert("MitmTroll is up to date", "This is the latest version, \(version).")
             return
@@ -109,8 +136,10 @@ final class Updater {
             "\(brew) update || echo 'brew update failed, upgrading anyway'",
             "\(brew) upgrade \(isHead ? "--fetch-HEAD " : "")\(formula)",
         ]
-        // launchd names the jobs of Homebrew services like this.
-        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"]?.hasPrefix("homebrew.mxcl.") == true {
+        // launchd names the jobs of Homebrew services like this: older Homebrew versions
+        // homebrew.mxcl.<formula>, newer ones sh.brew.<formula>.
+        let job = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] ?? ""
+        if job.hasPrefix("homebrew.mxcl.") || job.hasPrefix("sh.brew.") {
             lines.append("\(brew) services restart \(name)")
         } else {
             let app = homebrew.prefix.appending(path: "opt/\(homebrew.formula)/MitmTroll.app").path
