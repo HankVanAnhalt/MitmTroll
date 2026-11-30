@@ -40,7 +40,9 @@ enum Command {
         posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
         posix_spawn_file_actions_adddup2(&actions, 1, 2)
 
-        let arguments = ["/bin/sh", "-c", script].map { strdup($0) } + [nil]
+        // Typed out: older compilers infer the wrong element type from the trailing nil.
+        var arguments: [UnsafeMutablePointer<CChar>?] = ["/bin/sh", "-c", script].map { strdup($0) }
+        arguments.append(nil)
         defer { arguments.forEach { free($0) } }
         var pid: pid_t = 0
         let status = posix_spawn(&pid, "/bin/sh", &actions, &attributes, arguments, environ)

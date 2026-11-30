@@ -93,19 +93,20 @@ enum Uninstaller {
                 "rm -f \(Command.shellQuote(homebrew.prefix.appending(path: "var/log/mitmtroll.log").path))",
             ]
         }
-        lines += [
-            // These two complain when there's nothing to delete, which is fine.
-            "/usr/bin/security delete-generic-password "
-                + GitHubToken.securityToolArguments.map(Command.shellQuote).joined(separator: " ") + " >/dev/null 2>&1",
-            "rm -rf " + (syncedRepos.map(\.path) + [
-                Paths.support.path,
-                Paths.logFile.deletingLastPathComponent().path,
-                "\(home)/Library/Caches/\(bundleID)",
-                "\(home)/Library/HTTPStorages/\(bundleID)",
-                "\(home)/Library/Saved Application State/\(bundleID).savedState",
-            ]).map(Command.shellQuote).joined(separator: " "),
-            "defaults delete \(Command.shellQuote(bundleID)) >/dev/null 2>&1",
+        // Built up in steps: older compilers give up on this as a single expression.
+        let token = GitHubToken.securityToolArguments.map(Command.shellQuote).joined(separator: " ")
+        let paths: [String] = syncedRepos.map(\.path) + [
+            Paths.support.path,
+            Paths.logFile.deletingLastPathComponent().path,
+            "\(home)/Library/Caches/\(bundleID)",
+            "\(home)/Library/HTTPStorages/\(bundleID)",
+            "\(home)/Library/Saved Application State/\(bundleID).savedState",
         ]
+        let quotedPaths = paths.map(Command.shellQuote).joined(separator: " ")
+        // These two complain when there's nothing to delete, which is fine.
+        lines.append("/usr/bin/security delete-generic-password \(token) >/dev/null 2>&1")
+        lines.append("rm -rf \(quotedPaths)")
+        lines.append("defaults delete \(Command.shellQuote(bundleID)) >/dev/null 2>&1")
         // Every step runs even if one fails; there's nobody to report errors to anymore.
         return lines.joined(separator: "\n")
     }
