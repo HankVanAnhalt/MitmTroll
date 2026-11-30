@@ -162,9 +162,13 @@ struct ConnectView: View {
                 .labelsHidden()
                 .help("Which traffic the device sends through the tunnel")
             }
-            caption(model.splitTunnel
-                ? "Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet."
-                : "All of the device's traffic goes through the tunnel.")
+            // Both texts take up room, so that switching doesn't change the menu's height.
+            ZStack(alignment: .top) {
+                caption("Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet.")
+                    .opacity(model.splitTunnel ? 1 : 0)
+                caption("All of the device's traffic goes through the tunnel.")
+                    .opacity(model.splitTunnel ? 0 : 1)
+            }
 
             labeled("Endpoint (leave empty for this Mac)") {
                 TextField("Endpoint", text: $model.endpoint, prompt: Text("Public address, e.g. a VPS"))
@@ -174,23 +178,39 @@ struct ConnectView: View {
                         + ", or enter the public address of a relay or of your router.")
             }
 
-            if proxy.state != .running {
-                caption(waitingText)
-            } else if let qrCode = model.qrCode {
-                Image(nsImage: qrCode)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 220, height: 220)
-                caption("Scan with the WireGuard app. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
-            } else {
-                Button(model.isGenerating ? "Waiting for mitmproxy…" : "Show QR Code") {
-                    Task { await model.generateQRCode() }
-                }
-                .disabled(model.isGenerating)
-                caption(model.problem ?? "The QR code holds the tunnel's key. Treat it like a password: anyone who has it can use the tunnel, and through it your network.")
-            }
+            // The same size with or without the QR code, so that the menu doesn't jump when it
+            // hides, e.g. on the first key typed into the endpoint.
+            qrCodeArea
+                .frame(width: 220, height: 220)
+            caption("Scan with the WireGuard app. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
         }
         .frame(width: 220)
+    }
+
+    @ViewBuilder private var qrCodeArea: some View {
+        if proxy.state == .running, let qrCode = model.qrCode {
+            Image(nsImage: qrCode)
+                .interpolation(.none)
+                .resizable()
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.tertiary)
+                if proxy.state == .running {
+                    Button(model.isGenerating ? "Waiting for mitmproxy…" : "Show QR Code") {
+                        Task { await model.generateQRCode() }
+                    }
+                    .disabled(model.isGenerating)
+                    caption(model.problem ?? "It holds the tunnel's key. Treat it like a password: anyone who has it can use the tunnel, and through it your network.")
+                } else {
+                    caption(waitingText)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.5)))
+        }
     }
 
     private var waitingText: String {
