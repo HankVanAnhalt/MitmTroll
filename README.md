@@ -45,8 +45,11 @@ brew services start mitmtroll
 Homebrew only loads formulae from other taps once you trust them. `brew trust --formula`
 trusts this one formula, not everything the tap might add later.
 
-Update with `brew upgrade mitmtroll && brew services restart mitmtroll`. To follow `main`
-instead of releases, install with `--HEAD` and update with `brew upgrade --fetch-HEAD`.
+To update, click the arrow behind `…` in the menu. Or run
+`brew upgrade mitmtroll && brew services restart mitmtroll`. To follow `main` instead of
+releases, install with `--HEAD`. The menu then updates to the latest commit, as does
+`brew upgrade --fetch-HEAD`. Updates keep the keys, the certificate and your settings, so
+devices keep working.
 
 mitmproxy itself is the official notarized release, pinned by version and checksum in
 [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
@@ -87,8 +90,8 @@ radio waves while one does. WireGuard has no connected state, so this goes by tr
 device with its tunnel on but idle looks like one with its tunnel off. If the tunnel is
 used while all your devices have it off, someone else has the key.
 
-If the QR code got out, make new keys with the key button behind `…` in the menu, then
-scan the new QR code on your devices. The mitmproxy certificate stays valid.
+If the QR code got out, click **New Keys…** below it, then scan the new QR code on your
+devices. The mitmproxy certificate stays valid.
 
 ### What goes through the tunnel
 
@@ -220,8 +223,9 @@ The `…` button in the menu opens:
   switches back to mitmdump once no browser tab has had it open for five minutes.
 - **Live Log**, mitmproxy's output as it happens, without the WireGuard private key
   and mitmweb's token.
-- **New keys**, which replaces the WireGuard keys, so that only devices that scan the new
-  QR code can connect. See [Keep the QR code private](#keep-the-qr-code-private).
+- **Update**, which checks GitHub for a newer version and, if you want, has Homebrew
+  build and install it, then restarts MitmTroll. Homebrew's output is in
+  `$TMPDIR/mitmtroll-update.log`. Only for Homebrew installs.
 - **Uninstall**, which removes everything MitmTroll created except a custom addon folder.
   Remove the tunnel and the certificate on your iOS device yourself.
 

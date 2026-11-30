@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let proxy = ProxyService()
     let addons = AddonLibrary()
     let activity = TunnelActivity()
+    let updater = Updater()
     private var sigtermSource: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -44,7 +45,8 @@ struct MitmTroll: App {
 
     var body: some Scene {
         MenuBarExtra("MitmTroll", systemImage: menuBarSymbol) {
-            MenuView(proxy: delegate.proxy, addons: delegate.addons, activity: delegate.activity)
+            MenuView(proxy: delegate.proxy, addons: delegate.addons, activity: delegate.activity,
+                     updater: delegate.updater)
         }
         .menuBarExtraStyle(.window)
 
@@ -70,6 +72,7 @@ struct MenuView: View {
     let proxy: ProxyService
     let addons: AddonLibrary
     let activity: TunnelActivity
+    let updater: Updater
     @StateObject private var menu = MenuState()
     @Environment(\.openWindow) private var openWindow
 
@@ -95,7 +98,7 @@ struct MenuView: View {
             }
 
             switch menu.panel {
-            case .connect: ConnectView(proxy: proxy)
+            case .connect: ConnectView(proxy: proxy, activity: activity)
             case .tools: tools
             case nil: EmptyView()
             }
@@ -123,7 +126,7 @@ struct MenuView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .help("Lights up while a device sends traffic through the tunnel. If it does while all your devices have their tunnel off, someone else has the key: make new keys under … › key.")
+        .help("Lights up while a device sends traffic through the tunnel. If it does while all your devices have their tunnel off, someone else has the key: make new ones in the QR code panel.")
     }
 
     private var activityText: String {
@@ -132,14 +135,11 @@ struct MenuView: View {
         return "Last used \(lastSeen.relativeDescription)"
     }
 
-    /// "0.1.0" for a release, "HEAD-1a2b3c4" for a build of main, "dev" for `swift run`.
-    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-
     /// Tools for a closer look, kept in a panel so the menu stays compact.
     private var tools: some View {
         VStack(spacing: 10) {
             toolButtons
-            Text("MitmTroll \(Self.version)")
+            Text("MitmTroll \(updater.version)" + (updater.state == .updating ? " · updating…" : ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
@@ -157,26 +157,18 @@ struct MenuView: View {
                 NSWorkspace.shared.open(Uninstaller.repositoryURL)
             }
             .help("MitmTroll on GitHub")
-            RoundButton(systemImage: "key") { confirmNewKeys() }
-                .help("Make new WireGuard keys…")
+            // Development builds aren't installed with Homebrew and can't update themselves.
+            if updater.homebrew != nil {
+                RoundButton(systemImage: updater.state == .idle ? "arrow.down.circle" : "hourglass") {
+                    Task { await updater.checkForUpdate() }
+                }
+                .help(updater.state == .updating ? "Updating…" : "Check for updates…")
+            }
             RoundButton(systemImage: "trash") {
                 Uninstaller.confirmAndUninstall(proxy: proxy, addons: addons)
             }
             .help("Uninstall MitmTroll…")
         }
-    }
-
-    private func confirmNewKeys() {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Make new WireGuard keys?"
-        alert.informativeText = "Do this if someone else may have seen the QR code, or if the tunnel is used while all your devices have it off.\n\nEvery device stops working until it scans the new QR code. The mitmproxy certificate stays, so there's no need to install it again."
-        alert.addButton(withTitle: "Make New Keys").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
-        NSApplication.shared.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        proxy.makeNewKeys()
-        activity.update()
     }
 
     private func show(_ windowID: String) {
@@ -199,6 +191,7 @@ struct MenuView: View {
 /// Settings and QR code for connecting an iPhone through the WireGuard app.
 struct ConnectView: View {
     let proxy: ProxyService
+    let activity: TunnelActivity
     @StateObject private var model = ConnectModel()
 
     var body: some View {
@@ -233,8 +226,26 @@ struct ConnectView: View {
             qrCodeArea
                 .frame(width: 220, height: 220)
             caption("Scan with the WireGuard app. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
+            Button("New Keys…", action: confirmNewKeys)
+                .buttonStyle(.link)
+                .font(.caption)
+                .help("Replaces the tunnel's keys, so that only devices that scan the new QR code can connect")
         }
         .frame(width: 220)
+    }
+
+    private func confirmNewKeys() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Make new WireGuard keys?"
+        alert.informativeText = "Do this if someone else may have seen the QR code, or if the tunnel is used while all your devices have it off.\n\nEvery device stops working until it scans the new QR code. The mitmproxy certificate stays, so there's no need to install it again."
+        alert.addButton(withTitle: "Make New Keys").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        model.hideQRCode()
+        proxy.makeNewKeys()
+        activity.update()
     }
 
     @ViewBuilder private var qrCodeArea: some View {
@@ -315,6 +326,11 @@ final class ConnectModel: ObservableObject {
     init() {
         splitTunnel = UserDefaults.standard.bool(forKey: Self.splitTunnelKey)
         endpoint = UserDefaults.standard.string(forKey: Self.endpointKey) ?? ""
+    }
+
+    /// E.g. once its keys are no longer valid.
+    func hideQRCode() {
+        qrCode = nil
     }
 
     func generateQRCode() async {

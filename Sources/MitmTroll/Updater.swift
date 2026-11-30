@@ -1,0 +1,154 @@
+import AppKit
+import Observation
+
+/// Updates a Homebrew install from the menu: asks GitHub whether there's something newer,
+/// then has Homebrew build and install it, and restarts MitmTroll.
+///
+/// Homebrew replaces the running app's files and restarts its service, which ends
+/// MitmTroll, so the update runs as a script in a session of its own. MitmTroll only
+/// hears back from it if something went wrong: on success, it's restarted before then.
+@MainActor @Observable
+final class Updater {
+    enum State: Equatable {
+        case idle
+        case checking
+        case updating
+    }
+
+    private(set) var state = State.idle
+    /// nil for a development build, which can't update itself.
+    let homebrew = HomebrewInstall.current
+    /// "0.4.0" for a release, "HEAD-1a2b3c4" for a build of main, "dev" for `swift run`.
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+
+    static let log = FileManager.default.temporaryDirectory.appending(path: "mitmtroll-update.log")
+    private static let repository = "HankVanAnhalt/MitmTroll"
+
+    private var isHead: Bool { version.hasPrefix("HEAD-") }
+
+    /// Looks for a newer version and offers to install it.
+    func checkForUpdate() async {
+        guard let homebrew, state == .idle else { return }
+        state = .checking
+        let newer: String?
+        do {
+            newer = try await newerVersion()
+        } catch {
+            state = .idle
+            Self.alert("Couldn't check for updates", error.localizedDescription)
+            return
+        }
+        state = .idle
+        guard let newer else {
+            Self.alert("MitmTroll is up to date", "This is the latest version, \(version).")
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = isHead ? "Update to the latest commit on main?" : "Update to MitmTroll \(newer)?"
+        alert.informativeText = "You have \(version), the latest is \(newer). Homebrew builds the new version, which takes a minute or two. Then MitmTroll restarts, and the tunnel is down for a few seconds."
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        install(with: homebrew)
+    }
+
+    /// The newer version or commit, or nil if this is the latest.
+    private func newerVersion() async throws -> String? {
+        if isHead {
+            // GitHub answers with just the commit hash for this media type.
+            let sha = try await fetch("https://api.github.com/repos/\(Self.repository)/commits/main",
+                                      accept: "application/vnd.github.sha")
+            let installed = version.dropFirst("HEAD-".count)
+            return sha.hasPrefix(installed) ? nil : "HEAD-\(sha.prefix(7))"
+        }
+        // The formula on main is what `brew upgrade` installs, so ask it rather than the tags.
+        let formula = try await fetch("https://raw.githubusercontent.com/\(Self.repository)/main/Formula/mitmtroll.rb")
+        guard let match = formula.firstMatch(of: #/refs/tags/v(\d+\.\d+\.\d+)\.tar\.gz/#) else {
+            throw Failure(errorDescription: "The formula on GitHub names no version.")
+        }
+        let latest = String(match.1)
+        return latest.compare(version, options: .numeric) == .orderedDescending ? latest : nil
+    }
+
+    private func fetch(_ address: String, accept: String? = nil) async throws -> String {
+        var request = URLRequest(url: URL(string: address)!, cachePolicy: .reloadIgnoringLocalCacheData)
+        if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw Failure(errorDescription: "GitHub answered with status \(status).") }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func install(with homebrew: HomebrewInstall) {
+        let brew = Command.shellQuote(homebrew.brew.path)
+        let name = Command.shellQuote(homebrew.formula)
+        // With the tap, so that a formula of the same name elsewhere can't get in the way.
+        let formula = Command.shellQuote(homebrew.tap.map { "\($0)/\(homebrew.formula)" } ?? homebrew.formula)
+        var lines = [
+            "export PATH=/usr/bin:/bin:/usr/sbin:/sbin HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1",
+            "set -e",
+            // Homebrew refreshes taps only once a day by itself, and might not know the new version
+            // yet. Another tap failing to update shouldn't stop this one.
+            "\(brew) update || echo 'brew update failed, upgrading anyway'",
+            "\(brew) upgrade \(isHead ? "--fetch-HEAD " : "")\(formula)",
+        ]
+        // launchd names the jobs of Homebrew services like this.
+        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"]?.hasPrefix("homebrew.mxcl.") == true {
+            lines.append("\(brew) services restart \(name)")
+        } else {
+            let app = homebrew.prefix.appending(path: "opt/\(homebrew.formula)/MitmTroll.app").path
+            lines += [
+                "kill \(getpid())",
+                "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done",
+                "open \(Command.shellQuote(app))",
+            ]
+        }
+
+        let pid: pid_t
+        do {
+            pid = try Command.spawnDetached(lines.joined(separator: "\n"), log: Self.log)
+        } catch {
+            Self.alert("Couldn't start the update", error.localizedDescription)
+            return
+        }
+        state = .updating
+        DispatchQueue.global().async {
+            var status: Int32 = 0
+            waitpid(pid, &status, 0)
+            Task { @MainActor in self.updateDidEnd(status: status) }
+        }
+    }
+
+    /// Only reached if MitmTroll is still running, which on success it usually isn't.
+    private func updateDidEnd(status: Int32) {
+        state = .idle
+        if status == 0 {
+            Self.alert("MitmTroll was updated", "Quit and open MitmTroll to use the new version.")
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The update failed"
+        alert.informativeText = "MitmTroll keeps running in its current version. Homebrew's output is in \((Self.log.path as NSString).abbreviatingWithTildeInPath)."
+        alert.addButton(withTitle: "Show Output")
+        alert.addButton(withTitle: "OK")
+        NSApplication.shared.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(Self.log)
+        }
+    }
+
+    private static func alert(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        NSApplication.shared.activate()
+        alert.runModal()
+    }
+
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+    }
+}
