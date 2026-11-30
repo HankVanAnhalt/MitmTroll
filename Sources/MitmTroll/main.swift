@@ -81,17 +81,8 @@ struct MenuView: View {
         VStack(spacing: 12) {
             VStack(spacing: 4) {
                 heading
-                VStack(spacing: 4) {
-                    if let statusText {
-                        Text(statusText)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    activityLight
-                }
-                .frame(maxWidth: 220)
+                statusLine
+                    .frame(maxWidth: 220)
             }
 
             HStack(spacing: 16) {
@@ -140,27 +131,39 @@ struct MenuView: View {
             .padding(.top, 10)
     }
 
-    /// Green while a device sends traffic through the tunnel. If it lights up while all of
-    /// the user's devices have the tunnel off, someone else has the key.
-    private var activityLight: some View {
+    /// One line, with a colored dot, for whatever matters most: an update, the proxy's state
+    /// if it isn't running normally, or else whether a device is using the tunnel.
+    private var statusLine: some View {
         // Redraws now and then, so that "2 minutes ago" moves on while the menu is open.
         TimelineView(.periodic(from: .now, by: 30)) { _ in
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(activity.isActive ? Color.green : Color.secondary.opacity(0.4))
-                    .frame(width: 8, height: 8)
-                Text(activityText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            let (color, text) = status
+            // The dot is part of the text, so that it stays at the start when a message wraps.
+            Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 8)).foregroundStyle(color))  \(text)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .help("Lights up while a device sends traffic through the tunnel. If it does while all your devices have their tunnel off, someone else has the key: make new ones in the QR code panel.")
+        .help(proxy.state == .running && updater.state == .idle
+            ? "Green while a device sends traffic through the tunnel. If it lights up while all your devices have their tunnel off, someone else has the key: make new ones in the QR code panel."
+            : "")
     }
 
-    private var activityText: String {
-        if activity.isActive { return "A device is using the tunnel" }
-        guard let lastSeen = activity.lastSeen else { return "No device has used the tunnel yet" }
-        return "Last used \(lastSeen.relativeDescription)"
+    private var status: (Color, String) {
+        if let statusText {
+            let color: Color = switch proxy.state {
+            case _ where updater.state == .updating: .blue
+            case .stopped: .secondary.opacity(0.4)
+            case .starting, .running: .yellow
+            case .restarting, .failed: .red
+            }
+            return (color, statusText)
+        }
+        if activity.isActive { return (.green, "A device is using the tunnel") }
+        guard let lastSeen = activity.lastSeen else {
+            return (.secondary.opacity(0.4), "No device has used the tunnel yet")
+        }
+        return (.secondary.opacity(0.4), "Last used \(lastSeen.relativeDescription)")
     }
 
     /// Tools for a closer look, kept in a panel so the menu stays compact.
@@ -197,9 +200,10 @@ struct MenuView: View {
         NSApplication.shared.activate()
     }
 
-    /// nil while everything runs as it should; the activity light says enough then.
+    /// nil while everything runs as it should; the status line shows the tunnel's use then.
     private var statusText: String? {
-        if updater.state == .updating { return "Updating… MitmTroll restarts when it's done." }
+        // Short enough for one line, so that the menu keeps its height.
+        if updater.state == .updating { return "Updating, then restarting…" }
         return switch proxy.state {
         case .stopped: "Stopped"
         case .starting: "Starting…"
