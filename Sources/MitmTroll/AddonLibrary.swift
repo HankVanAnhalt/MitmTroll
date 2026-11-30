@@ -131,8 +131,28 @@ final class AddonLibrary {
         /// nil means the default folder in Application Support.
         var folder: String?
         var repos: [GitHubRepo] = []
-        /// Addons switched off. New addons start switched on.
+        /// Addons switched off. New addons start switched on, except those from repositories.
         var disabled: Set<String> = []
+        /// Addons from repositories that MitmTroll has come across. Any other one is new and
+        /// starts switched off. nil in settings saved before this existed.
+        var seen: Set<String>?
+
+        /// Switches off addons from repositories that weren't there before, so that code that
+        /// arrives with a sync neither runs nor gets hosts decrypted before the user has
+        /// looked at it. Returns whether anything changed.
+        mutating func switchOffNewRepositoryAddons(among ids: [String]) -> Bool {
+            let repositoryAddons = ids.filter { $0.hasPrefix("github:") }
+            guard let seen else {
+                // The first scan with settings from before: keep the switches as they are.
+                self.seen = Set(repositoryAddons)
+                return true
+            }
+            let new = repositoryAddons.filter { !seen.contains($0) }
+            guard !new.isEmpty else { return false }
+            disabled.formUnion(new)
+            self.seen = seen.union(new)
+            return true
+        }
     }
 
     private(set) var settings = Settings()
@@ -286,6 +306,7 @@ final class AddonLibrary {
             errors = [:]
             // Switches belong to addons that are no longer there; keep only the built-in ones'.
             settings.disabled = settings.disabled.filter { $0.hasPrefix("builtin/") }
+            settings.seen?.removeAll()
         }
         settings.folder = url?.path
         save()
@@ -366,8 +387,11 @@ final class AddonLibrary {
             AddonFile(id: "\(file.source.key)/\(file.url.lastPathComponent)", url: file.url,
                       source: file.source.label, header: AddonHeader(fileAt: file.url), modified: file.modified)
         }
-        if found != addons {
-            addons = found
+        let changed = found != addons
+        if changed { addons = found }
+        if settings.switchOffNewRepositoryAddons(among: found.map(\.id)) {
+            save()  // tells mitmdump too
+        } else if changed {
             onChange?()
         }
     }
@@ -450,6 +474,8 @@ final class AddonLibrary {
         }
         settings.repos.removeAll { $0.id == id }
         settings.disabled = settings.disabled.filter { !$0.hasPrefix("github:\(id)/") }
+        // Added again later, its addons are new again and start switched off.
+        settings.seen = settings.seen?.filter { !$0.hasPrefix("github:\(id)/") }
         errors[id] = nil
         save()
         rescan()

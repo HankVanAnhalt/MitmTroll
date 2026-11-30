@@ -88,6 +88,9 @@ struct AddonsView: View {
                 }
                 Text("Repositories sync when MitmTroll starts. For private ones, create a fine-grained token on GitHub with read-only access to “Contents”. A link to …/tree/<branch>/<folder> uses only that folder.")
                     .captionStyle()
+                Label("New addons from a repository start switched off: read them, then switch them on. Changes to addons that are on take effect with every sync, so prefer a link to a tag, e.g. …/tree/v1.0, and change it when you've read the new version.",
+                      systemImage: "checkmark.shield")
+                    .captionStyle()
                 Text("The token is kept in your keychain. After MitmTroll has been updated, macOS asks once whether it may use the token; choose “Always Allow”.")
                     .captionStyle()
             }
