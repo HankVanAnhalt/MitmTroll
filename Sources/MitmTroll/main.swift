@@ -109,6 +109,15 @@ struct MenuView: View {
             case nil: EmptyView()
             }
         }
+        // In the top right corner, across the whole menu. A row of its own wouldn't reach
+        // the right edge: the menu sizes itself to its content, so it wouldn't stretch.
+        .overlay(alignment: .topTrailing) {
+            Text(updater.version)
+                .font(.caption2.weight(.light))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .help("MitmTroll \(updater.version)")
+        }
         .padding(12)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { menu.size = $0 }
@@ -118,27 +127,12 @@ struct MenuView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// The name, centered, and the version in the space to its right.
+    /// The name. The version is in the top right corner, see `body`.
     private var heading: some View {
-        // Both sides get the same fixed width, so that the name stays centered: the menu
-        // sizes itself to its content, so flexible space wouldn't spread out.
-        let side: CGFloat = 56
-        return HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(" ").font(.caption).frame(width: side)
-            Text("\(Text("MitmTroll").font(.system(size: 19, weight: .bold))) by \(Text("HÆNK.").font(.title3))")
-                .fixedSize()
-            // "HEAD-1a2b3c4" doesn't fit next to the name, so it goes on two lines.
-            Text(updater.version.replacingOccurrences(of: "HEAD-", with: "HEAD\n"))
-                .font(.caption.weight(.light))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .padding(.leading, 4)
-                .frame(width: side)
-                .textSelection(.enabled)
-                .help("MitmTroll \(updater.version)")
-        }
+        Text("\(Text("MitmTroll").font(.system(size: 19, weight: .bold))) by \(Text("HÆNK.").font(.title3))")
+            .fixedSize()
+            // Room for the version above.
+            .padding(.top, 10)
     }
 
     /// Green while a device sends traffic through the tunnel. If it lights up while all of
