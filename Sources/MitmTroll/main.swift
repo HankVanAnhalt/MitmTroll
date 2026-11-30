@@ -124,6 +124,8 @@ struct MenuView: View {
         .padding(12)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { menu.size = $0 }
+        // A status line makes every panel taller than measured before.
+        .onChange(of: statusText) { menu.forgetSizes() }
         .background(FitWindowToContent(size: menu.size, menu: menu))
         // When a panel closes, SwiftUI draws the smaller menu once more before the window has
         // shrunk. Centered, it would jump down for that moment; pinned to the top, it stays put.
@@ -386,9 +388,37 @@ final class MenuState: ObservableObject {
         didSet { sizes[panel] = size }
     }
     /// The menu's window, once FitWindowToContent has found it.
-    weak var window: NSWindow?
+    weak var window: NSWindow? {
+        didSet { if window !== oldValue { fitWhenShown() } }
+    }
     /// The last measured size for each panel (nil: no panel).
     private var sizes: [MenuPanel?: CGSize] = [:]
+    private var shownObserver: NSObjectProtocol?
+
+    /// For when the content's height changed for every panel, e.g. by a status line: the
+    /// sizes measured before would cut the menu off at the bottom.
+    func forgetSizes() {
+        sizes = [:]
+    }
+
+    /// The menu's window is kept while the menu is closed, and shows again with the frame it
+    /// had. If the content changed in between, e.g. a status line appeared during an update,
+    /// it would be cut off, so fit the window again whenever it shows.
+    private func fitWhenShown() {
+        if let shownObserver { NotificationCenter.default.removeObserver(shownObserver) }
+        shownObserver = nil
+        guard let window else { return }
+        shownObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window, window.occlusionState.contains(.visible),
+                      self.size != .zero
+                else { return }
+                FitWindowToContent.fit(window, to: self.size)
+            }
+        }
+    }
 
     func toggle(_ panel: MenuPanel) {
         let next = self.panel == panel ? nil : panel
