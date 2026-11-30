@@ -155,18 +155,22 @@ struct ConnectView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Picker("Route", selection: $settings.splitTunnel) {
-                Text("All traffic").tag(false)
-                Text("Decrypted hosts").tag(true)
+            labeled("Tunnel") {
+                Picker("Tunnel", selection: $settings.splitTunnel) {
+                    Text("All traffic").tag(false)
+                    Text("Decrypted hosts").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Which traffic the device sends through the tunnel")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .help("Which traffic the device sends through the tunnel")
 
-            TextField("Endpoint", text: $settings.endpoint,
-                      prompt: Text(WireGuard.lanAddress().map { "This Mac (\($0))" } ?? "This Mac"))
-                .textFieldStyle(.roundedBorder)
-                .help("Address devices connect to. Leave empty for this Mac's address on the local network, or enter a relay's public address.")
+            labeled("Endpoint") {
+                TextField("Endpoint", text: $settings.endpoint,
+                          prompt: Text(WireGuard.lanAddress().map { "This Mac (\($0))" } ?? "This Mac"))
+                    .textFieldStyle(.roundedBorder)
+                    .help("Address devices connect to. Leave empty for this Mac's address on the local network, or enter a relay's public address.")
+            }
 
             if proxy.state == .running, let config, let qrCode = WireGuard.qrCode(for: config) {
                 Image(nsImage: qrCode)
@@ -176,7 +180,7 @@ struct ConnectView: View {
                 caption(settings.splitTunnel
                     ? "Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet."
                     : "All of the device's traffic goes through the tunnel.")
-                caption("Scan with the WireGuard app, again after changing the settings above. Then open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
+                caption("Scan with the WireGuard app, again after changing the settings above. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
             } else {
                 caption(waitingText)
             }
@@ -204,6 +208,16 @@ struct ConnectView: View {
         case .starting, .running: "Waiting for mitmproxy…"
         case .restarting(let message), .failed(let message): "mitmproxy isn't running: \(message)"
         }
+    }
+
+    private func labeled(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func caption(_ text: String) -> some View {
