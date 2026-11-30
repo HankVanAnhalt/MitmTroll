@@ -129,7 +129,7 @@ struct MenuView: View {
     private var activityText: String {
         if activity.isActive { return "A device is using the tunnel" }
         guard let lastSeen = activity.lastSeen else { return "No device has used the tunnel yet" }
-        return "Last used " + lastSeen.formatted(.relative(presentation: .named))
+        return "Last used \(lastSeen.relativeDescription)"
     }
 
     /// "0.1.0" for a release, "HEAD-1a2b3c4" for a build of main, "dev" for `swift run`.
@@ -419,6 +419,13 @@ struct RoundButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering.value = $0 }
+    }
+}
+
+extension Date {
+    /// E.g. "2 minutes ago". In English like the rest of the interface, whatever the Mac's language.
+    var relativeDescription: String {
+        formatted(.relative(presentation: .named).locale(Locale(identifier: "en")))
     }
 }
 

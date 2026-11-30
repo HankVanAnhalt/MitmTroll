@@ -98,7 +98,8 @@ Above the QR code, choose what the device sends through the tunnel:
   IPv4, and while it's on, iOS doesn't use IPv6 at all.
 - **Decrypted hosts:** only DNS lookups and the hosts that enabled addons decrypt.
   Everything else goes straight to the internet, at full speed and without going through
-  the Mac. Useful when the tunnel is slow, e.g. through a relay.
+  the Mac, over IPv6 too where the network has it. Useful when the tunnel is slow, e.g.
+  through a relay.
 
 Scan the QR code again after switching.
 

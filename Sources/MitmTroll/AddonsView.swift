@@ -225,7 +225,7 @@ private struct RepoRow: View {
                 if let error = library.errors[repo.id] {
                     Text(error).font(.caption).foregroundStyle(.red)
                 } else if let updatedAt = repo.updatedAt {
-                    Text("Synced \(updatedAt.formatted(.relative(presentation: .named)))")
+                    Text("Synced \(updatedAt.relativeDescription)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
