@@ -305,7 +305,8 @@ internet access.
 GitHub Actions runs all three, with the Command Line Tools, on every push to `main`
 ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Locally, give the Command Line
 Tools their own `--scratch-path`: a build folder that Xcode has used makes them miss
-Swift Testing's macros.
+Swift Testing's macros. If `swift test` still reports that the plugin for
+`TestingMacros` isn't found, delete that folder and run it again.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
