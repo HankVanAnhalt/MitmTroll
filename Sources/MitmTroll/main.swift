@@ -165,11 +165,12 @@ struct ConnectView: View {
                 .help("Which traffic the device sends through the tunnel")
             }
 
-            labeled("Endpoint") {
-                TextField("Endpoint", text: $settings.endpoint,
-                          prompt: Text(WireGuard.lanAddress().map { "This Mac (\($0))" } ?? "This Mac"))
+            labeled("Endpoint (leave empty for this Mac)") {
+                TextField("Endpoint", text: $settings.endpoint, prompt: Text("Public address, e.g. a VPS"))
                     .textFieldStyle(.roundedBorder)
-                    .help("Address devices connect to. Leave empty for this Mac's address on the local network, or enter a relay's public address.")
+                    .help("Address devices connect to. Leave empty for this Mac's address on the local network"
+                        + (WireGuard.lanAddress().map { " (\($0))" } ?? "")
+                        + ", or enter the public address of a relay or of your router.")
             }
 
             if proxy.state == .running, let config, let qrCode = WireGuard.qrCode(for: config) {
