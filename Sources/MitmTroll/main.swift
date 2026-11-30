@@ -164,7 +164,7 @@ struct ConnectView: View {
             .help("Which traffic the device sends through the tunnel")
 
             TextField("Endpoint", text: $settings.endpoint,
-                      prompt: Text(WireGuard.lanAddress().map { "\($0):\(Self.port)" } ?? "Endpoint"))
+                      prompt: Text(WireGuard.lanAddress().map { "This Mac (\($0))" } ?? "This Mac"))
                 .textFieldStyle(.roundedBorder)
                 .help("Address devices connect to. Leave empty for this Mac's address on the local network, or enter a relay's public address.")
 
