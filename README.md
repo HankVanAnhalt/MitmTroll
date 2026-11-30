@@ -235,7 +235,9 @@ The `…` button in the menu opens:
   and mitmweb's token.
 - **Update**, which checks GitHub for a newer version and, if you want, has Homebrew
   build and install it, then restarts MitmTroll. Homebrew's output is in
-  `$TMPDIR/mitmtroll-update.log`. Only for Homebrew installs.
+  `$TMPDIR/mitmtroll-update.log`. Only for Homebrew installs. MitmTroll also checks by
+  itself once a day, and a red dot on `…` and on this button shows when there's an
+  update. That check asks GitHub, which sees your IP address, as with any download.
 - **Uninstall**, which removes everything MitmTroll created except a custom addon folder.
   Remove the tunnel and the certificate on your iOS device yourself.
 
@@ -291,7 +293,7 @@ both use UDP port 51820, so only one can run at a time.
 ### Tests
 
 ```sh
-DEVELOPER_DIR=/Library/Developer/CommandLineTools swift test --scratch-path .build/clt
+DEVELOPER_DIR=/Library/Developer/CommandLineTools swift test --scratch-path "$(mktemp -d)"
 scripts/test-addons.sh         # MitmTroll's own addons against the pinned mitmproxy
 scripts/check-mitmproxy-pin.sh # the scripts and the formula pin the same mitmproxy
 ```
@@ -303,10 +305,10 @@ activity record, and checks its DNS answers and connections. It needs `dig`, `cu
 internet access.
 
 GitHub Actions runs all three, with the Command Line Tools, on every push to `main`
-([.github/workflows/ci.yml](.github/workflows/ci.yml)). Locally, give the Command Line
-Tools their own `--scratch-path`: a build folder that Xcode has used makes them miss
-Swift Testing's macros. If `swift test` still reports that the plugin for
-`TestingMacros` isn't found, delete that folder and run it again.
+([.github/workflows/ci.yml](.github/workflows/ci.yml)). Locally, the tests build in a new
+folder every time, as above: with the Command Line Tools, a build folder that other builds
+have used can make `swift test` miss Swift Testing's macros ("plugin for module
+'TestingMacros' not found"). CI starts afresh anyway.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
