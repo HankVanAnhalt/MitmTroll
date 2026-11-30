@@ -31,6 +31,9 @@ trusts such certificates in apps that opt in.
 - **Installed from source with Homebrew:** no Xcode, no Apple Developer ID.
 - **Complete uninstall** from the menu.
 
+More in the docs: [Use MitmTroll away from home](docs/away-from-home.md), e.g. on mobile
+data or behind CGNAT, and the [FAQ](docs/faq.md).
+
 ## Install
 
 Needs the Command Line Tools and Homebrew:
@@ -69,7 +72,8 @@ The device has to be on the same network as the Mac, or reach it some other way:
 UDP port 51820 to the Mac, or relay that port through a server with a public address.
 Then enter that address under **Endpoint**, e.g. `203.0.113.7` or
 `vpn.example.com:51820`. Left empty, the QR code uses the Mac's address on the local
-network.
+network. [Use MitmTroll away from home](docs/away-from-home.md) explains both ways, with
+a step-by-step guide for the relay.
 
 All devices share one tunnel configuration, so only one of them can be connected at a
 time. Turn the tunnel off on one device before you turn it on on another.
