@@ -22,7 +22,7 @@ enum WireGuard {
     ///
     /// `endpoint` is "host:port", e.g. a relay's public address; nil means this Mac's LAN address.
     static func clientConfig(port: Int, splitTunnel: Bool, endpoint: String?) -> String? {
-        guard let data = try? Data(contentsOf: Paths.confdir.appending(path: "wireguard.conf")),
+        guard let data = try? Data(contentsOf: Paths.wireGuardKeys),
               let keys = try? JSONDecoder().decode(Keys.self, from: data),
               let raw = Data(base64Encoded: keys.serverKey),
               let serverKey = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)

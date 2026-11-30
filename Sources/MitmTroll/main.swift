@@ -8,6 +8,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let proxy = ProxyService()
     let addons = AddonLibrary()
+    let activity = TunnelActivity()
     private var sigtermSource: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addons.onChange = { [unowned self] in proxy.configuration = addons.proxyConfiguration }
         proxy.start()
         addons.startWatching()
+        activity.startWatching()
         Task { await addons.syncAll() }
     }
 
@@ -41,8 +43,8 @@ struct MitmTroll: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("MitmTroll", systemImage: delegate.proxy.isEnabled ? "network" : "network.slash") {
-            MenuView(proxy: delegate.proxy, addons: delegate.addons)
+        MenuBarExtra("MitmTroll", systemImage: menuBarSymbol) {
+            MenuView(proxy: delegate.proxy, addons: delegate.addons, activity: delegate.activity)
         }
         .menuBarExtraStyle(.window)
 
@@ -56,21 +58,31 @@ struct MitmTroll: App {
         }
         .defaultSize(width: 760, height: 420)
     }
+
+    /// Shows at a glance whether a device is using the tunnel, also when that's unexpected.
+    private var menuBarSymbol: String {
+        guard delegate.proxy.isEnabled else { return "network.slash" }
+        return delegate.activity.isActive ? "dot.radiowaves.left.and.right" : "network"
+    }
 }
 
 struct MenuView: View {
     let proxy: ProxyService
     let addons: AddonLibrary
+    let activity: TunnelActivity
     @StateObject private var menu = MenuState()
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 12) {
-            Text(statusText)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 220)
+            VStack(spacing: 4) {
+                Text(statusText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                activityLight
+            }
+            .frame(maxWidth: 220)
 
             HStack(spacing: 16) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
@@ -95,6 +107,29 @@ struct MenuView: View {
         // When a panel closes, SwiftUI draws the smaller menu once more before the window has
         // shrunk. Centered, it would jump down for that moment; pinned to the top, it stays put.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Green while a device sends traffic through the tunnel. If it lights up while all of
+    /// the user's devices have the tunnel off, someone else has the key.
+    private var activityLight: some View {
+        // Redraws now and then, so that "2 minutes ago" moves on while the menu is open.
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(activity.isActive ? Color.green : Color.secondary.opacity(0.4))
+                    .frame(width: 8, height: 8)
+                Text(activityText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .help("Lights up while a device sends traffic through the tunnel. If it does while all your devices have their tunnel off, someone else has the key: make new keys under … › key.")
+    }
+
+    private var activityText: String {
+        if activity.isActive { return "A device is using the tunnel" }
+        guard let lastSeen = activity.lastSeen else { return "No device has used the tunnel yet" }
+        return "Last used " + lastSeen.formatted(.relative(presentation: .named))
     }
 
     /// "0.1.0" for a release, "HEAD-1a2b3c4" for a build of main, "dev" for `swift run`.
@@ -122,11 +157,26 @@ struct MenuView: View {
                 NSWorkspace.shared.open(Uninstaller.repositoryURL)
             }
             .help("MitmTroll on GitHub")
+            RoundButton(systemImage: "key") { confirmNewKeys() }
+                .help("Make new WireGuard keys…")
             RoundButton(systemImage: "trash") {
                 Uninstaller.confirmAndUninstall(proxy: proxy, addons: addons)
             }
             .help("Uninstall MitmTroll…")
         }
+    }
+
+    private func confirmNewKeys() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Make new WireGuard keys?"
+        alert.informativeText = "Do this if someone else may have seen the QR code, or if the tunnel is used while all your devices have it off.\n\nEvery device stops working until it scans the new QR code. The mitmproxy certificate stays, so there's no need to install it again."
+        alert.addButton(withTitle: "Make New Keys").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        proxy.makeNewKeys()
+        activity.update()
     }
 
     private func show(_ windowID: String) {

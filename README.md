@@ -82,9 +82,13 @@ close the panel.
 Connections through the tunnel to the Mac's own loopback addresses (`127.0.0.1`) are
 refused, so services that only listen there, such as mitmweb, stay private.
 
-If the QR code got out, make new keys: pause the proxy, delete `wireguard.conf` in
-`~/Library/Application Support/MitmTroll/mitmproxy`, resume the proxy and set up your
-devices again.
+The menu shows when a device last used the tunnel, and the menu bar icon changes to
+radio waves while one does. WireGuard has no connected state, so this goes by traffic: a
+device with its tunnel on but idle looks like one with its tunnel off. If the tunnel is
+used while all your devices have it off, someone else has the key.
+
+If the QR code got out, make new keys with the key button behind `…` in the menu, then
+scan the new QR code on your devices. The mitmproxy certificate stays valid.
 
 ### What goes through the tunnel
 
@@ -215,6 +219,8 @@ The `…` button in the menu opens:
   switches back to mitmdump once no browser tab has had it open for five minutes.
 - **Live Log**, mitmproxy's output as it happens, without the WireGuard private key
   and mitmweb's token.
+- **New keys**, which replaces the WireGuard keys, so that only devices that scan the new
+  QR code can connect. See [Keep the QR code private](#keep-the-qr-code-private).
 - **Uninstall**, which removes everything MitmTroll created except a custom addon folder.
   Remove the tunnel and the certificate on your iOS device yourself.
 
@@ -222,7 +228,7 @@ The `…` button in the menu opens:
 
 | Path | Contents |
 | --- | --- |
-| `~/Library/Application Support/MitmTroll/mitmproxy` | mitmproxy's CA and WireGuard keys, and the split tunnel's stand-in addresses |
+| `~/Library/Application Support/MitmTroll/mitmproxy` | mitmproxy's CA and WireGuard keys, the split tunnel's stand-in addresses, and when the tunnel was last used |
 | `~/Library/Application Support/MitmTroll/runtime` | the unpacked mitmproxy release |
 | `~/Library/Application Support/MitmTroll/Addons` | the default addon folder, including synced repositories |
 | `~/Library/Application Support/MitmTroll/addons.json` | addon settings |
@@ -256,8 +262,8 @@ both use UDP port 51820, so only one can run at a time.
 - **mitmproxy is unpacked on first launch, not during the install**
   ([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)), because Homebrew
   re-signs every binary in a keg, which would break mitmproxy's notarization.
-- **MitmTroll's own addons** are in [Support/Internal](Support/Internal): the split tunnel
-  and the loopback block. They always load, after all other addons, and aren't listed in
+- **MitmTroll's own addons** are in [Support/Internal](Support/Internal): the split tunnel,
+  the loopback block and the activity record. They always load, after all other addons, and aren't listed in
   the addons window, because switching them off would silently break the tunnel.
 - **To update mitmproxy**, change the version and checksums in both
   [scripts/bundle.sh](scripts/bundle.sh) and [Formula/mitmtroll.rb](Formula/mitmtroll.rb).

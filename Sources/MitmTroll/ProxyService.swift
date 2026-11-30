@@ -99,6 +99,18 @@ final class ProxyService {
         }
     }
 
+    /// Makes mitmproxy create new WireGuard keys when it starts again, so that only devices
+    /// that scan the new QR code can connect. Restarts the proxy if it's on.
+    func makeNewKeys() {
+        let wasEnabled = isEnabled
+        // mitmproxy reads the keys only when it starts, and must not write the old ones back.
+        stop(waitForExit: true)
+        try? FileManager.default.removeItem(at: Paths.wireGuardKeys)
+        // Activity from here on comes from the new keys.
+        try? FileManager.default.removeItem(at: Paths.activityFile)
+        if wasEnabled { start() }
+    }
+
     /// Switches to mitmweb if needed and opens it in the browser.
     func openInspector() {
         if isInspecting, process != nil, let inspectorURL {
@@ -288,7 +300,7 @@ final class ProxyService {
     }
 
     /// MitmTroll's own addons, which the addons window doesn't list. See Support/Internal.
-    private static let internalAddons = ["BlockLoopback.py", "SplitTunnel.py"]
+    private static let internalAddons = ["Activity.py", "BlockLoopback.py", "SplitTunnel.py"]
         .compactMap { Paths.supportFile("Internal/\($0)") }
 
     /// A child left behind by a crashed MitmTroll would keep the WireGuard port busy.
@@ -321,6 +333,10 @@ enum Paths {
     static let support = URL.applicationSupportDirectory.appending(path: "MitmTroll")
     static let confdir = support.appending(path: "mitmproxy")
     static let pidFile = support.appending(path: "mitmdump.pid")
+    /// mitmproxy's WireGuard keys, which it creates on startup if missing.
+    static let wireGuardKeys = confdir.appending(path: "wireguard.conf")
+    /// Touched by Support/Internal/Activity.py whenever a device uses the tunnel.
+    static let activityFile = confdir.appending(path: "activity")
     static let logFile = URL.libraryDirectory.appending(path: "Logs/MitmTroll/mitmdump.log")
 
     /// A file from Support/ that scripts/bundle.sh copies into the app's Resources, such as
