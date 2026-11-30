@@ -79,19 +79,19 @@ struct MenuView: View {
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 4) {
-                (Text("MitmTroll by HÆNK. ").font(.headline)
-                    + Text(updater.version).font(.caption).foregroundStyle(.secondary))
-                    .textSelection(.enabled)
-                if let statusText {
-                    Text(statusText)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                heading
+                VStack(spacing: 4) {
+                    if let statusText {
+                        Text(statusText)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    activityLight
                 }
-                activityLight
+                .frame(maxWidth: 220)
             }
-            .frame(maxWidth: 220)
 
             HStack(spacing: 16) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
@@ -116,6 +116,29 @@ struct MenuView: View {
         // When a panel closes, SwiftUI draws the smaller menu once more before the window has
         // shrunk. Centered, it would jump down for that moment; pinned to the top, it stays put.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The name, centered, and the version in the space to its right.
+    private var heading: some View {
+        // Both sides get the same fixed width, so that the name stays centered: the menu
+        // sizes itself to its content, so flexible space wouldn't spread out.
+        let side: CGFloat = 56
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(" ").font(.caption).frame(width: side)
+            Text("\(Text("MitmTroll").font(.system(size: 19, weight: .bold))) by \(Text("HÆNK.").font(.title3))")
+                .fixedSize()
+            // "HEAD-1a2b3c4" doesn't fit next to the name, so it goes on two lines.
+            Text(updater.version.replacingOccurrences(of: "HEAD-", with: "HEAD\n"))
+                .font(.caption.weight(.light))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .padding(.leading, 4)
+                .frame(width: side)
+                .textSelection(.enabled)
+                .help("MitmTroll \(updater.version)")
+        }
     }
 
     /// Green while a device sends traffic through the tunnel. If it lights up while all of
