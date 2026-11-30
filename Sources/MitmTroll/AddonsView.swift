@@ -35,9 +35,7 @@ struct AddonsView: View {
             .frame(minHeight: 200)
         }
         Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to files apply automatically. Output goes to ~/Library/Logs/MitmTroll/mitmdump.log.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .captionStyle()
     }
 
     private var sources: some View {
@@ -45,9 +43,7 @@ struct AddonsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Addons are Python code that runs with your user's rights and sees everything MitmTroll decrypts. Only add addons from sources you trust, and read them before you do.",
                       systemImage: "exclamationmark.shield")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .captionStyle()
                 HStack {
                     Image(systemName: "folder")
                     Text((library.folder.path as NSString).abbreviatingWithTildeInPath)
@@ -61,9 +57,7 @@ struct AddonsView: View {
                     }
                 }
                 Text("MitmTroll loads the .py files in this folder and in its subfolders, one level deep; subfolders starting with “_” are skipped. Each repository below is synced into its own subfolder, named owner-repo, which is overwritten on every sync. Everything else in the folder is left alone.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .captionStyle()
                 ForEach(library.folderWarnings, id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .font(.caption)
@@ -93,13 +87,9 @@ struct AddonsView: View {
                     }
                 }
                 Text("Repositories sync when MitmTroll starts. For private ones, create a fine-grained token on GitHub with read-only access to “Contents”. A link to …/tree/<branch>/<folder> uses only that folder.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .captionStyle()
                 Text("The token is kept in your keychain. After MitmTroll has been updated, macOS asks once whether it may use the token; choose “Always Allow”.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .captionStyle()
             }
             .padding(4)
         }
@@ -196,15 +186,11 @@ private struct AddonRow: View {
                         .background(Capsule().fill(.quaternary))
                 }
                 if let description = addon.header.description {
-                    Text(description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(description).captionStyle()
                 }
                 if addon.header.hosts.isEmpty {
-                    Text("No #!hostname: sees connections and DNS, but no decrypted traffic of its own.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("No #!hostname: decrypts nothing itself. Sees DNS lookups and connections, with the split tunnel only those to decrypted hosts.")
+                        .captionStyle()
                 } else {
                     Text(addon.header.hosts.joined(separator: ", "))
                         .font(.caption.monospaced())

@@ -75,16 +75,11 @@ enum GitHubToken {
     /// (errSecInvalidOwnerEdit), and after an update MitmTroll counts as another app. Apple's
     /// `security` tool may delete it, without asking.
     private static func deleteWithSecurityTool() throws {
-        let security = Process()
-        security.executableURL = URL(filePath: "/usr/bin/security")
-        security.arguments = ["delete-generic-password"] + securityToolArguments
-        security.standardOutput = FileHandle.nullDevice
-        security.standardError = FileHandle.nullDevice
-        try security.run()
-        security.waitUntilExit()
+        let status = try Command.run(
+            "/usr/bin/security", ["delete-generic-password"] + securityToolArguments, quiet: true).status
         // 44: not found, which is fine too.
-        guard [0, 44].contains(security.terminationStatus) else {
-            throw Failure(errorDescription: "Couldn't replace the token in the keychain (security exited with \(security.terminationStatus)).")
+        guard [0, 44].contains(status) else {
+            throw Failure(errorDescription: "Couldn't replace the token in the keychain (security exited with \(status)).")
         }
     }
 

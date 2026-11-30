@@ -100,6 +100,8 @@ struct GitHubRepo: Codable, Identifiable, Equatable {
             guard parts.count == 2 else { return nil }
         }
         guard parts.count >= 2 else { return nil }
+        // They'd point the addon folder outside the synced repository.
+        guard !parts.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         owner = parts[0]
         repo = parts[1].hasSuffix(".git") ? String(parts[1].dropLast(4)) : parts[1]
         if parts.count >= 4, parts[2] == "tree" {
@@ -306,8 +308,8 @@ final class AddonLibrary {
     /// - each subfolder of the addon folder, one level deep; names starting with "_" or "."
     ///   are skipped, so they can hold helper modules
     /// - each synced repository, in its managed subfolder (see `directory(of:)`)
-    private var sources: [(key: String, label: String, directory: URL)] {
-        let builtIn = Paths.supportFile("Addons").map { [(key: "builtin", label: "Built-in", directory: $0)] } ?? []
+    private var sources: [Source] {
+        let builtIn = Paths.supportFile("Addons").map { [Source(key: "builtin", label: "Built-in", directory: $0)] } ?? []
         let managed = Set(settings.repos.map(\.folderName))
         let subfolders = ((try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
@@ -318,41 +320,60 @@ final class AddonLibrary {
             }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         return builtIn
-            + [(key: "folder", label: "Addon Folder", directory: folder)]
-            + subfolders.map { (key: "folder:\($0.lastPathComponent)", label: $0.lastPathComponent, directory: $0) }
+            + [Source(key: "folder", label: "Addon Folder", directory: folder)]
+            + subfolders.map { Source(key: "folder:\($0.lastPathComponent)", label: $0.lastPathComponent, directory: $0) }
             + settings.repos.map { repo in
-                (key: "github:\(repo.id)", label: repo.id,
-                 directory: directory(of: repo).appending(path: repo.subdirectory))
+                Source(key: "github:\(repo.id)", label: repo.id,
+                       directory: directory(of: repo).appending(path: repo.subdirectory))
             }
     }
 
+    private struct Source {
+        /// Prefix of the addon IDs, which keep an addon's switch.
+        let key: String
+        /// Shown next to the addon's name.
+        let label: String
+        let directory: URL
+    }
+
+    private struct ScannedFile {
+        let source: Source
+        let url: URL
+        let modified: Date
+    }
+
     func rescan() {
-        var found: [AddonFile] = []
-        var fingerprint: [String: Date] = [:]
-        for source in sources {
-            for file in Self.addonFiles(in: source.directory) {
-                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                fingerprint[file.path] = modified
-                found.append(AddonFile(
-                    id: "\(source.key)/\(file.lastPathComponent)", url: file, source: source.label,
-                    header: AddonHeader(fileAt: file), modified: modified))
+        update(from: scan())
+    }
+
+    private func rescanIfChanged() {
+        let files = scan()
+        if Self.fingerprint(of: files) != fingerprint { update(from: files) }
+    }
+
+    private func scan() -> [ScannedFile] {
+        sources.flatMap { source in
+            Self.addonFiles(in: source.directory).map { url in
+                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                return ScannedFile(source: source, url: url, modified: modified ?? .distantPast)
             }
         }
-        self.fingerprint = fingerprint
+    }
+
+    private func update(from files: [ScannedFile]) {
+        fingerprint = Self.fingerprint(of: files)
+        let found = files.map { file in
+            AddonFile(id: "\(file.source.key)/\(file.url.lastPathComponent)", url: file.url,
+                      source: file.source.label, header: AddonHeader(fileAt: file.url), modified: file.modified)
+        }
         if found != addons {
             addons = found
             onChange?()
         }
     }
 
-    private func rescanIfChanged() {
-        var current: [String: Date] = [:]
-        for source in sources {
-            for file in Self.addonFiles(in: source.directory) {
-                current[file.path] = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            }
-        }
-        if current != fingerprint { rescan() }
+    private static func fingerprint(of files: [ScannedFile]) -> [String: Date] {
+        Dictionary(files.map { ($0.url.path, $0.modified) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Top-level .py files. Names starting with "_" or "." are skipped, so a folder can hold
@@ -496,12 +517,9 @@ enum GitHub {
         let tarball = staging.appending(path: "repo.tar.gz")
         try archive.write(to: tarball)
 
-        let tar = Process()
-        tar.executableURL = URL(filePath: "/usr/bin/tar")
-        tar.arguments = ["-xzf", tarball.path, "-C", staging.path]
-        try tar.run()
-        tar.waitUntilExit()
-        guard tar.terminationStatus == 0 else { throw Failure(errorDescription: "Couldn't unpack the repository.") }
+        guard try Command.run("/usr/bin/tar", ["-xzf", tarball.path, "-C", staging.path]).status == 0 else {
+            throw Failure(errorDescription: "Couldn't unpack the repository.")
+        }
         try fm.removeItem(at: tarball)
 
         // GitHub's archive holds a single folder named "<owner>-<repo>-<commit>".

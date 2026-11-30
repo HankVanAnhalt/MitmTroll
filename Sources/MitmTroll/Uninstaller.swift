@@ -28,7 +28,7 @@ enum Uninstaller {
     }
 
     static func uninstall(proxy: ProxyService, homebrew: HomebrewInstall?, syncedRepos: [URL]) {
-        proxy.stop()
+        proxy.stop(waitForExit: true)
         do {
             try spawnDetached(script(homebrew: homebrew, syncedRepos: syncedRepos))
         } catch {

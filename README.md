@@ -54,20 +54,37 @@ mitmproxy itself is the official notarized release, pinned by version and checks
 ## Connect an iPhone or iPad
 
 1. Allow incoming connections for `mitmdump` in the Mac's firewall (UDP port 51820).
-2. Click the MitmTroll menu bar icon, then the QR code button.
+2. Click the MitmTroll menu bar icon, then the QR code button. Choose what goes through
+   the tunnel and, if needed, an endpoint (see below), then click **Show QR Code**.
 3. In the WireGuard app, add a tunnel from the QR code and turn it on.
 4. In Safari, open <http://mitm.it> and install the iOS profile. Enable it under
    Settings › General › VPN & Device Management, then turn on full trust under
-   Settings › General › About › Certificate Trust Settings.
+   Settings › General › About › Certificate Trust Settings. This is only needed once:
+   the certificate stays valid when you change the tunnel's settings.
 
 The device has to be on the same network as the Mac, or reach it some other way: forward
 UDP port 51820 to the Mac, or relay that port through a server with a public address.
-Then enter that address under **Endpoint**, above the QR code, e.g. `203.0.113.7` or
+Then enter that address under **Endpoint**, e.g. `203.0.113.7` or
 `vpn.example.com:51820`. Left empty, the QR code uses the Mac's address on the local
 network.
 
 All devices share one tunnel configuration, so only one of them can be connected at a
 time. Turn the tunnel off on one device before you turn it on on another.
+
+### Keep the QR code private
+
+The QR code holds the tunnel's private key. Anyone who has it can use the tunnel, as long
+as they can reach the endpoint, and through it everything the Mac can reach: the internet,
+your local network and its devices, such as the router. Don't share screenshots of it.
+MitmTroll only shows it when you ask, and hides it again when you change a setting or
+close the panel.
+
+Connections through the tunnel to the Mac's own loopback addresses (`127.0.0.1`) are
+refused, so services that only listen there, such as mitmweb, stay private.
+
+If the QR code got out, make new keys: pause the proxy, delete `wireguard.conf` in
+`~/Library/Application Support/MitmTroll/mitmproxy`, resume the proxy and set up your
+devices again.
 
 ### What goes through the tunnel
 
@@ -209,6 +226,7 @@ The `…` button in the menu opens:
 | `~/Library/Application Support/MitmTroll/runtime` | the unpacked mitmproxy release |
 | `~/Library/Application Support/MitmTroll/Addons` | the default addon folder, including synced repositories |
 | `~/Library/Application Support/MitmTroll/addons.json` | addon settings |
+| `~/Library/Preferences/io.github.hankvananhalt.mitmtroll.plist` | tunnel and endpoint settings |
 | login keychain, item "MitmTroll GitHub token" | the GitHub token |
 | `~/Library/Logs/MitmTroll/mitmdump.log` | mitmproxy's output, rotated at 5 MB |
 | `$(brew --prefix)/var/log/mitmtroll.log` | MitmTroll's own output as a service |
@@ -238,6 +256,9 @@ both use UDP port 51820, so only one can run at a time.
 - **mitmproxy is unpacked on first launch, not during the install**
   ([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)), because Homebrew
   re-signs every binary in a keg, which would break mitmproxy's notarization.
+- **MitmTroll's own addons** are in [Support/Internal](Support/Internal): the split tunnel
+  and the loopback block. They always load, after all other addons, and aren't listed in
+  the addons window, because switching them off would silently break the tunnel.
 - **To update mitmproxy**, change the version and checksums in both
   [scripts/bundle.sh](scripts/bundle.sh) and [Formula/mitmtroll.rb](Formula/mitmtroll.rb).
 - **Releases** are tags like `v0.1.0`. `release.sh` tags `main`, then commits the tag's

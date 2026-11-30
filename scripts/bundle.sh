@@ -56,7 +56,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/MitmTroll" "$app/Contents/MacOS/MitmTroll"
 sed "s/__VERSION__/$version/" Support/Info.plist > "$app/Contents/Info.plist"
 cp -R Support/Addons "$app/Contents/Resources/Addons"
-cp Support/SplitTunnel.py "$app/Contents/Resources/SplitTunnel.py"
+cp -R Support/Internal "$app/Contents/Resources/Internal"
 # The file name identifies the mitmproxy release at runtime. Homebrew's cached download is
 # named "<hash>--mitmproxy-…", so drop everything up to the last "--".
 cp "$archive" "$app/Contents/Resources/$(basename "$archive" | sed 's/^.*--//')"

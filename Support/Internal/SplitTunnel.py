@@ -27,6 +27,7 @@ devices still have cached keep working after a restart.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -54,6 +55,9 @@ TTL = 60
 # Record types answered with no records for decrypted hosts.
 EMPTY_TYPES = (types.AAAA, types.HTTPS, types.SVCB)
 
+# An app often looks up several new hosts at once. Save them together, this many seconds later.
+SAVE_DELAY = 5
+
 
 class SplitTunnel:
     def __init__(self) -> None:
@@ -64,6 +68,7 @@ class SplitTunnel:
         # The lowest address never handed out.
         self.next = FIRST
         self.file: Path | None = None
+        self.pending_save: asyncio.TimerHandle | None = None
 
     def load(self, loader) -> None:
         loader.add_option(
@@ -79,6 +84,11 @@ class SplitTunnel:
         if "confdir" in updated:
             self.file = Path(os.path.expanduser(ctx.options.confdir)) / "split-tunnel.json"
             self._read()
+
+    def done(self) -> None:
+        if self.pending_save is not None:
+            self.pending_save.cancel()
+            self._write()
 
     def dns_request(self, flow: dns.DNSFlow) -> None:
         if not self._is_tunnel_dns(flow) or flow.response or flow.error:
@@ -140,7 +150,8 @@ class SplitTunnel:
             log.info(f"Split tunnel address {ipaddress.IPv4Address(address)} moves from {old} to {name}")
         self.addresses[name] = address
         self.hosts[address] = name
-        self._write()
+        if self.pending_save is None:
+            self.pending_save = asyncio.get_running_loop().call_later(SAVE_DELAY, self._write)
         return address
 
     def _read(self) -> None:
@@ -163,6 +174,7 @@ class SplitTunnel:
         self.next = max(self.hosts, default=FIRST - 1) + 1
 
     def _write(self) -> None:
+        self.pending_save = None
         if self.file is None:
             return
         entries = [[name, str(ipaddress.IPv4Address(a))] for name, a in self.addresses.items()]

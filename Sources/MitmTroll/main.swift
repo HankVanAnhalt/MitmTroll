@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        proxy.stop()
+        proxy.stop(waitForExit: true)
     }
 }
 
@@ -146,17 +146,15 @@ struct MenuView: View {
     }
 }
 
-/// QR code and instructions for connecting an iPhone through the WireGuard app.
+/// Settings and QR code for connecting an iPhone through the WireGuard app.
 struct ConnectView: View {
     let proxy: ProxyService
-    @StateObject private var settings = ConnectSettings()
-
-    private static let port = ProxyService.wireGuardPort
+    @StateObject private var model = ConnectModel()
 
     var body: some View {
         VStack(spacing: 8) {
             labeled("Tunnel") {
-                Picker("Tunnel", selection: $settings.splitTunnel) {
+                Picker("Tunnel", selection: $model.splitTunnel) {
                     Text("All traffic").tag(false)
                     Text("Decrypted hosts").tag(true)
                 }
@@ -164,43 +162,35 @@ struct ConnectView: View {
                 .labelsHidden()
                 .help("Which traffic the device sends through the tunnel")
             }
+            caption(model.splitTunnel
+                ? "Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet."
+                : "All of the device's traffic goes through the tunnel.")
 
             labeled("Endpoint (leave empty for this Mac)") {
-                TextField("Endpoint", text: $settings.endpoint, prompt: Text("Public address, e.g. a VPS"))
+                TextField("Endpoint", text: $model.endpoint, prompt: Text("Public address, e.g. a VPS"))
                     .textFieldStyle(.roundedBorder)
                     .help("Address devices connect to. Leave empty for this Mac's address on the local network"
                         + (WireGuard.lanAddress().map { " (\($0))" } ?? "")
                         + ", or enter the public address of a relay or of your router.")
             }
 
-            if proxy.state == .running, let config, let qrCode = WireGuard.qrCode(for: config) {
+            if proxy.state != .running {
+                caption(waitingText)
+            } else if let qrCode = model.qrCode {
                 Image(nsImage: qrCode)
                     .interpolation(.none)
                     .resizable()
                     .frame(width: 220, height: 220)
-                caption(settings.splitTunnel
-                    ? "Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet."
-                    : "All of the device's traffic goes through the tunnel.")
-                caption("Scan with the WireGuard app, again after changing the settings above. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
+                caption("Scan with the WireGuard app. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
             } else {
-                caption(waitingText)
+                Button(model.isGenerating ? "Waiting for mitmproxy…" : "Show QR Code") {
+                    Task { await model.generateQRCode() }
+                }
+                .disabled(model.isGenerating)
+                caption(model.problem ?? "The QR code holds the tunnel's key. Treat it like a password: anyone who has it can use the tunnel, and through it your network.")
             }
         }
         .frame(width: 220)
-        .task(id: proxy.state) {
-            // mitmdump writes its keys shortly after it starts, and nothing else announces that.
-            while proxy.state == .running, config == nil, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                settings.objectWillChange.send()
-            }
-        }
-    }
-
-    /// nil until mitmdump has written its keys.
-    private var config: String? {
-        WireGuard.clientConfig(
-            port: Self.port, splitTunnel: settings.splitTunnel,
-            endpoint: WireGuard.endpoint(settings.endpoint, defaultPort: Self.port))
     }
 
     private var waitingText: String {
@@ -213,9 +203,7 @@ struct ConnectView: View {
 
     private func labeled(_ label: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(label).captionStyle()
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -223,30 +211,57 @@ struct ConnectView: View {
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .captionStyle()
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// What goes into the QR code besides the keys, kept across launches.
+/// The connect panel's settings, kept across launches, and the QR code made from them.
 @MainActor
-final class ConnectSettings: ObservableObject {
+final class ConnectModel: ObservableObject {
     private static let splitTunnelKey = "splitTunnel"
     private static let endpointKey = "endpoint"
 
     @Published var splitTunnel: Bool {
-        didSet { UserDefaults.standard.set(splitTunnel, forKey: Self.splitTunnelKey) }
+        didSet {
+            UserDefaults.standard.set(splitTunnel, forKey: Self.splitTunnelKey)
+            qrCode = nil
+        }
     }
     /// As typed; empty means this Mac's LAN address.
     @Published var endpoint: String {
-        didSet { UserDefaults.standard.set(endpoint, forKey: Self.endpointKey) }
+        didSet {
+            UserDefaults.standard.set(endpoint, forKey: Self.endpointKey)
+            qrCode = nil
+        }
     }
+    /// Only made on request, as it holds the tunnel's key, and dropped when a setting changes,
+    /// so that it never shows outdated settings.
+    @Published private(set) var qrCode: NSImage?
+    @Published private(set) var isGenerating = false
+    /// Why there's no QR code, after trying.
+    @Published private(set) var problem: String?
 
     init() {
         splitTunnel = UserDefaults.standard.bool(forKey: Self.splitTunnelKey)
         endpoint = UserDefaults.standard.string(forKey: Self.endpointKey) ?? ""
+    }
+
+    func generateQRCode() async {
+        isGenerating = true
+        problem = nil
+        defer { isGenerating = false }
+        let port = ProxyService.wireGuardPort
+        // mitmdump writes its keys shortly after it starts. Give it a few seconds.
+        for _ in 0..<20 {
+            if let config = WireGuard.clientConfig(
+                port: port, splitTunnel: splitTunnel, endpoint: WireGuard.endpoint(endpoint, defaultPort: port)) {
+                qrCode = WireGuard.qrCode(for: config)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        problem = "mitmproxy hasn't created its keys yet. See the Live Log, then try again."
     }
 }
 
@@ -334,6 +349,15 @@ struct RoundButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering.value = $0 }
+    }
+}
+
+extension View {
+    /// Small, secondary text that wraps instead of being cut off.
+    func captionStyle() -> some View {
+        font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

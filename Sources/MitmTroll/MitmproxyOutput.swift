@@ -64,12 +64,13 @@ final class MitmproxyOutput: @unchecked Sendable {
     }
 
     private func receive(_ data: Data, from terminal: Int32) {
-        var buffer = (pending[terminal] ?? Data()) + data
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            write(String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self))
-            buffer = Data(buffer[buffer.index(after: newline)...])
+        let buffer = (pending[terminal] ?? Data()) + data
+        var start = buffer.startIndex
+        while let newline = buffer[start...].firstIndex(of: 0x0A) {
+            write(String(decoding: buffer[start..<newline], as: UTF8.self))
+            start = buffer.index(after: newline)
         }
-        pending[terminal] = buffer
+        pending[terminal] = Data(buffer[start...])
     }
 
     /// Hides secrets that mitmproxy prints, because logs get shared, e.g. in bug reports.

@@ -65,12 +65,8 @@ enum MitmproxyRuntime {
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
 
-        let tar = Process()
-        tar.executableURL = URL(filePath: "/usr/bin/tar")
-        tar.arguments = ["-xzf", archive.path, "-C", staging.path]
-        try tar.run()
-        tar.waitUntilExit()
-        guard tar.terminationStatus == 0 else { throw UnpackError(status: tar.terminationStatus) }
+        let status = try Command.run("/usr/bin/tar", ["-xzf", archive.path, "-C", staging.path]).status
+        guard status == 0 else { throw UnpackError(status: status) }
 
         try? fm.removeItem(at: release)
         try fm.moveItem(at: staging, to: release)

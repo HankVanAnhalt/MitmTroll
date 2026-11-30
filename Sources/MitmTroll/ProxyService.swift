@@ -68,6 +68,8 @@ final class ProxyService {
     @ObservationIgnored private var startedAt = Date.distantPast
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var restartTask: Task<Void, Never>?
+    /// Previous mitmdumps shutting down. The next one waits for them, as it needs their port.
+    @ObservationIgnored private var exiting: Task<Void, Never>?
     @ObservationIgnored private var sleepActivity: NSObjectProtocol?
 
     func start() {
@@ -80,7 +82,8 @@ final class ProxyService {
         launch()
     }
 
-    func stop() {
+    /// With `waitForExit`, returns only once mitmdump has exited, for when MitmTroll quits.
+    func stop(waitForExit: Bool = false) {
         isEnabled = false
         isInspecting = false
         inspectorURL = nil
@@ -88,7 +91,7 @@ final class ProxyService {
         inspectorWatch?.cancel()
         restartTask?.cancel()
         restartTask = nil
-        terminateChild()
+        terminateChild(wait: waitForExit)
         state = .stopped
         if let sleepActivity {
             ProcessInfo.processInfo.endActivity(sleepActivity)
@@ -151,17 +154,10 @@ final class ProxyService {
     /// Whether `pid` has an established TCP connection on `port`.
     private nonisolated static func hasConnections(pid: Int32, port: Int) async -> Bool {
         await Task.detached {
-            let lsof = Process()
-            lsof.executableURL = URL(filePath: "/usr/sbin/lsof")
-            lsof.arguments = ["-a", "-p", "\(pid)", "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-t"]
-            let pipe = Pipe()
-            lsof.standardOutput = pipe
-            lsof.standardError = FileHandle.nullDevice
+            let arguments = ["-a", "-p", "\(pid)", "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-t"]
             // If lsof can't run, assume a browser is connected rather than closing on a guess.
-            guard (try? lsof.run()) != nil else { return true }
-            let output = pipe.fileHandleForReading.readDataToEndOfFile()
-            lsof.waitUntilExit()
-            return !output.isEmpty
+            guard let lsof = try? Command.run("/usr/sbin/lsof", arguments, quiet: true) else { return true }
+            return !lsof.output.isEmpty
         }.value
     }
 
@@ -179,8 +175,14 @@ final class ProxyService {
         if state == .stopped { state = .starting }
         let tool: MitmproxyRuntime.Tool = isInspecting ? .mitmweb : .mitmdump
         Task {
-            // The first launch after an install or upgrade unpacks mitmproxy, keep that off the main thread.
-            let located = await Task.detached { Result { try MitmproxyRuntime.executable(tool) } }.value
+            // The previous mitmdump has to free the port first.
+            await exiting?.value
+            // Off the main thread: a crashed MitmTroll's mitmdump may take a moment to quit,
+            // and the first launch after an install or upgrade unpacks mitmproxy.
+            let located = await Task.detached {
+                Self.killStaleChild()
+                return Result { try MitmproxyRuntime.executable(tool) }
+            }.value
             isLaunching = false
             guard isEnabled, process == nil else { return }
             switch located {
@@ -194,7 +196,6 @@ final class ProxyService {
     private func spawn(_ executable: URL, as tool: MitmproxyRuntime.Tool) {
         do {
             try Paths.createDirectories()
-            Self.killStaleChild()
 
             let child = Process()
             child.executableURL = executable
@@ -204,11 +205,10 @@ final class ProxyService {
             ]
             arguments += configuration.allowHosts.flatMap { ["--allow-hosts", $0] }
             arguments += configuration.scripts.flatMap { ["-s", $0] }
-            // Last, so that an addon answering a DNS lookup itself, e.g. to block a host, wins.
-            if let splitTunnel = Paths.supportFile("SplitTunnel.py") {
-                arguments += configuration.splitTunnelHosts.flatMap { ["--set", "split_tunnel_hosts=\($0)"] }
-                arguments += ["-s", splitTunnel.path]
-            }
+            // MitmTroll's own addons come last, so that an addon answering a DNS lookup itself,
+            // e.g. to block a host, wins over the split tunnel.
+            arguments += configuration.splitTunnelHosts.flatMap { ["--set", "split_tunnel_hosts=\($0)"] }
+            arguments += Self.internalAddons.flatMap { ["-s", $0.path] }
             if tool == .mitmweb {
                 // MitmTroll opens the browser itself, with the address read from the output.
                 arguments += ["--set", "web_open_browser=false"]
@@ -263,16 +263,36 @@ final class ProxyService {
         }
     }
 
-    private func terminateChild() {
+    /// mitmproxy can take a few seconds to shut down. Unless `wait`, that happens off the main
+    /// thread, and the next launch waits for it.
+    private func terminateChild(wait: Bool = false) {
         guard let child = process else { return }
         process = nil
         child.terminate()
-        Self.waitForExit(of: child.processIdentifier)
-        try? FileManager.default.removeItem(at: Paths.pidFile)
+        let pid = child.processIdentifier
+        guard !wait else {
+            Self.waitForExit(of: pid)
+            try? FileManager.default.removeItem(at: Paths.pidFile)
+            return
+        }
+        // Watch this one right away: a late SIGKILL could hit another process that got its pid.
+        let waiting = Task.detached {
+            Self.waitForExit(of: pid)
+            try? FileManager.default.removeItem(at: Paths.pidFile)
+        }
+        let previous = exiting
+        exiting = Task {
+            await previous?.value
+            await waiting.value
+        }
     }
 
+    /// MitmTroll's own addons, which the addons window doesn't list. See Support/Internal.
+    private static let internalAddons = ["BlockLoopback.py", "SplitTunnel.py"]
+        .compactMap { Paths.supportFile("Internal/\($0)") }
+
     /// A child left behind by a crashed MitmTroll would keep the WireGuard port busy.
-    private static func killStaleChild() {
+    private nonisolated static func killStaleChild() {
         guard let text = try? String(contentsOf: Paths.pidFile, encoding: .utf8),
               let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0,
               let name = processName(of: pid), ["mitmdump", "mitmweb"].contains(name)
@@ -282,7 +302,7 @@ final class ProxyService {
     }
 
     /// Waits up to three seconds for `pid` to exit, then kills it.
-    private static func waitForExit(of pid: Int32) {
+    private nonisolated static func waitForExit(of pid: Int32) {
         let deadline = Date.now.addingTimeInterval(3)
         while kill(pid, 0) == 0, Date.now < deadline {
             usleep(50_000)
@@ -290,7 +310,7 @@ final class ProxyService {
         if kill(pid, 0) == 0 { kill(pid, SIGKILL) }
     }
 
-    private static func processName(of pid: Int32) -> String? {
+    private nonisolated static func processName(of pid: Int32) -> String? {
         var buffer = [CChar](repeating: 0, count: 256)
         guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
         return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
