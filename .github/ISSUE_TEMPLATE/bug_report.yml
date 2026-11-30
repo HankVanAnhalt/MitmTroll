@@ -19,7 +19,7 @@ body:
     id: commit
     attributes:
       label: MitmTroll version
-      description: "Shown below the buttons behind `…` in the menu, e.g. 0.1.0 or HEAD-a80fe9d."
+      description: "Shown at the top of the menu, next to its name, e.g. 0.1.0 or HEAD-a80fe9d."
     validations:
       required: true
   - type: dropdown

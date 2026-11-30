@@ -79,10 +79,16 @@ struct MenuView: View {
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 4) {
-                Text(statusText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                (Text("MitmTroll by HÆNK. ").font(.headline)
+                    + Text(updater.version).font(.caption).foregroundStyle(.secondary))
+                    .textSelection(.enabled)
+                if let statusText {
+                    Text(statusText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 activityLight
             }
             .frame(maxWidth: 220)
@@ -137,16 +143,6 @@ struct MenuView: View {
 
     /// Tools for a closer look, kept in a panel so the menu stays compact.
     private var tools: some View {
-        VStack(spacing: 10) {
-            toolButtons
-            Text("MitmTroll \(updater.version)" + (updater.state == .updating ? " · updating…" : ""))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-        }
-    }
-
-    private var toolButtons: some View {
         HStack(spacing: 16) {
             // No running indicator: MitmTroll switches back to mitmdump by itself.
             RoundButton(systemImage: "rectangle.and.text.magnifyingglass") { proxy.openInspector() }
@@ -177,12 +173,14 @@ struct MenuView: View {
         NSApplication.shared.activate()
     }
 
-    private var statusText: String {
-        switch proxy.state {
+    /// nil while everything runs as it should; the activity light says enough then.
+    private var statusText: String? {
+        if updater.state == .updating { return "Updating… MitmTroll restarts when it's done." }
+        return switch proxy.state {
         case .stopped: "Stopped"
         case .starting: "Starting…"
         case .running where proxy.isInspecting && proxy.inspectorURL == nil: "Starting mitmweb…"
-        case .running: "WireGuard on port \(ProxyService.wireGuardPort)"
+        case .running: nil
         case .restarting(let message), .failed(let message): message
         }
     }
