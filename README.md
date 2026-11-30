@@ -293,7 +293,7 @@ both use UDP port 51820, so only one can run at a time.
 ### Tests
 
 ```sh
-DEVELOPER_DIR=/Library/Developer/CommandLineTools swift test --scratch-path "$(mktemp -d)"
+scripts/unit-tests.sh          # with the Command Line Tools, like Homebrew
 scripts/test-addons.sh         # MitmTroll's own addons against the pinned mitmproxy
 scripts/check-mitmproxy-pin.sh # the scripts and the formula pin the same mitmproxy
 ```
@@ -305,10 +305,11 @@ activity record, and checks its DNS answers and connections. It needs `dig`, `cu
 internet access.
 
 GitHub Actions runs all three, with the Command Line Tools, on every push to `main`
-([.github/workflows/ci.yml](.github/workflows/ci.yml)). Locally, the tests build in a new
-folder every time, as above: with the Command Line Tools, a build folder that other builds
-have used can make `swift test` miss Swift Testing's macros ("plugin for module
-'TestingMacros' not found"). CI starts afresh anyway.
+([.github/workflows/ci.yml](.github/workflows/ci.yml)). Locally, use `unit-tests.sh`
+rather than a plain `swift test`, which with the Command Line Tools can fail to find Swift
+Testing's macros ("plugin for module 'TestingMacros' not found"). That comes from Swift's
+shared module cache, which other builds use too, e.g. an editor's with Xcode's toolchain.
+The script uses a cache of its own.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
