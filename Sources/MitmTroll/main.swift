@@ -85,12 +85,7 @@ struct MenuView: View {
                 heading
                 statusLine
                     .frame(maxWidth: 220)
-                if showsTraffic {
-                    trafficLine
-                        .transition(.opacity)
-                }
             }
-            .animation(.easeInOut(duration: 0.4), value: showsTraffic)
 
             HStack(spacing: 16) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
@@ -126,7 +121,6 @@ struct MenuView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { menu.size = $0 }
         // A status line makes every panel taller than measured before.
         .onChange(of: statusText) { menu.forgetSizes() }
-        .onChange(of: showsTraffic) { menu.forgetSizes() }
         // Measured only while the menu is open; each reading starts nettop once.
         .onChange(of: menu.isVisible, initial: true) { _, visible in
             if visible {
@@ -159,20 +153,24 @@ struct MenuView: View {
     }
 
     /// One line, with a colored dot, for whatever matters most: an update, the proxy's state
-    /// if it isn't running normally, or else whether a device is using the tunnel.
+    /// if it isn't running normally, or else whether a device is using the tunnel, and while
+    /// one does, how fast.
     private var statusLine: some View {
         // Redraws now and then, so that "2 minutes ago" moves on while the menu is open.
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let (color, text) = status
             // The dot is part of the text, so that it stays at the start when a message wraps.
             Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 8)).foregroundStyle(color))  \(text)")
-                .font(.caption)
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                // The sentence turns into the traffic, and new readings roll over.
+                .contentTransition(.numericText())
+                .animation(.easeInOut(duration: 0.4), value: text)
         }
         .help(proxy.state == .running && updater.state == .idle
-            ? "Green while a device sends traffic through the tunnel. If it lights up while all your devices have their tunnel off, someone else has the key: make new ones in the QR code panel."
+            ? "Green while a device sends traffic through the tunnel, with how fast, as the device sees it: ↓ what it receives, ↑ what it sends. If it lights up while all your devices have their tunnel off, someone else has the key: make new ones in the QR code panel."
             : "")
     }
 
@@ -186,29 +184,15 @@ struct MenuView: View {
             }
             return (color, statusText)
         }
-        if activity.isActive { return (.green, "A device is using the tunnel") }
+        if activity.isActive {
+            // The traffic is measured once the menu is open; until the first rate, the sentence.
+            guard let rates = traffic.rates else { return (.green, "A device is using the tunnel") }
+            return (.green, "↓ \(TunnelTraffic.format(rates.down))  ↑ \(TunnelTraffic.format(rates.up))")
+        }
         guard let lastSeen = activity.lastSeen else {
             return (.secondary.opacity(0.4), "No device has used the tunnel yet")
         }
         return (.secondary.opacity(0.4), "Last used \(lastSeen.relativeDescription)")
-    }
-
-    /// Only while a device uses the tunnel, as the status line says. The line then stays,
-    /// with dashes until the first rate is measured, so that the menu doesn't grow a moment
-    /// after it opened.
-    private var showsTraffic: Bool { statusText == nil && activity.isActive }
-
-    private var trafficLine: some View {
-        let rates = traffic.rates
-        let down = rates.map { TunnelTraffic.format($0.down) } ?? "–"
-        let up = rates.map { TunnelTraffic.format($0.up) } ?? "–"
-        return Text("↓ \(down)  ↑ \(up)")
-            .font(.caption2.weight(.light).monospacedDigit())
-            .foregroundStyle(.secondary)
-            // New readings roll over instead of jumping.
-            .contentTransition(.numericText())
-            .animation(.easeInOut(duration: 0.3), value: rates)
-            .help("Traffic through the tunnel, as the device sees it: ↓ what it receives, ↑ what it sends")
     }
 
     /// Tools for a closer look, kept in a panel so the menu stays compact.
