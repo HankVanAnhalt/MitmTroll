@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let proxy = ProxyService()
     let addons = AddonLibrary()
     let activity = TunnelActivity()
+    let traffic = TunnelTraffic()
     let updater = Updater()
     private var sigtermSource: DispatchSourceSignal?
 
@@ -47,7 +48,7 @@ struct MitmTroll: App {
     var body: some Scene {
         MenuBarExtra("MitmTroll", systemImage: menuBarSymbol) {
             MenuView(proxy: delegate.proxy, addons: delegate.addons, activity: delegate.activity,
-                     updater: delegate.updater)
+                     traffic: delegate.traffic, updater: delegate.updater)
         }
         .menuBarExtraStyle(.window)
 
@@ -73,6 +74,7 @@ struct MenuView: View {
     let proxy: ProxyService
     let addons: AddonLibrary
     let activity: TunnelActivity
+    let traffic: TunnelTraffic
     let updater: Updater
     @StateObject private var menu = MenuState()
     @Environment(\.openWindow) private var openWindow
@@ -83,7 +85,12 @@ struct MenuView: View {
                 heading
                 statusLine
                     .frame(maxWidth: 220)
+                if showsTraffic {
+                    trafficLine
+                        .transition(.opacity)
+                }
             }
+            .animation(.easeInOut(duration: 0.4), value: showsTraffic)
 
             HStack(spacing: 16) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
@@ -98,11 +105,13 @@ struct MenuView: View {
             }
 
             switch menu.panel {
-            case .connect: ConnectView(proxy: proxy, activity: activity)
-            case .tools: tools
+            case .connect: ConnectView(proxy: proxy, activity: activity).transition(Self.panelTransition)
+            case .tools: tools.transition(Self.panelTransition)
             case nil: EmptyView()
             }
         }
+        // Hides a panel while it slides in from below.
+        .clipped()
         // In the top right corner, across the whole menu. A row of its own wouldn't reach
         // the right edge: the menu sizes itself to its content, so it wouldn't stretch.
         .overlay(alignment: .topTrailing) {
@@ -117,11 +126,29 @@ struct MenuView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { menu.size = $0 }
         // A status line makes every panel taller than measured before.
         .onChange(of: statusText) { menu.forgetSizes() }
+        .onChange(of: showsTraffic) { menu.forgetSizes() }
+        // Measured only while the menu is open; each reading starts nettop once.
+        .onChange(of: menu.isVisible, initial: true) { _, visible in
+            if visible {
+                traffic.start { [proxy] in proxy.processID }
+            } else {
+                traffic.stop()
+            }
+        }
         .background(FitWindowToContent(size: menu.size, menu: menu))
         // When a panel closes, SwiftUI draws the smaller menu once more before the window has
         // shrunk. Centered, it would jump down for that moment; pinned to the top, it stays put.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
+
+    /// A panel slides up into place when it opens, from below the menu's bottom edge, which
+    /// clips it on the way (see `body`). Not a fade: half-transparent, the text fields and
+    /// the segmented control lose their translucent background and turn black. It closes at
+    /// once: the window shrinks before the smaller menu is drawn (see MenuState.toggle), so
+    /// there'd be nothing left to see.
+    private static let panelTransition = AnyTransition.asymmetric(
+        insertion: .move(edge: .bottom).animation(.easeOut(duration: 0.4)),
+        removal: .identity)
 
     /// The name. The version is in the top right corner, see `body`.
     private var heading: some View {
@@ -164,6 +191,24 @@ struct MenuView: View {
             return (.secondary.opacity(0.4), "No device has used the tunnel yet")
         }
         return (.secondary.opacity(0.4), "Last used \(lastSeen.relativeDescription)")
+    }
+
+    /// Only while a device uses the tunnel, as the status line says. The line then stays,
+    /// with dashes until the first rate is measured, so that the menu doesn't grow a moment
+    /// after it opened.
+    private var showsTraffic: Bool { statusText == nil && activity.isActive }
+
+    private var trafficLine: some View {
+        let rates = traffic.rates
+        let down = rates.map { TunnelTraffic.format($0.down) } ?? "–"
+        let up = rates.map { TunnelTraffic.format($0.up) } ?? "–"
+        return Text("↓ \(down)  ↑ \(up)")
+            .font(.caption2.weight(.light).monospacedDigit())
+            .foregroundStyle(.secondary)
+            // New readings roll over instead of jumping.
+            .contentTransition(.numericText())
+            .animation(.easeInOut(duration: 0.3), value: rates)
+            .help("Traffic through the tunnel, as the device sees it: ↓ what it receives, ↑ what it sends")
     }
 
     /// Tools for a closer look, kept in a panel so the menu stays compact.
@@ -387,6 +432,8 @@ enum MenuPanel {
 @MainActor
 final class MenuState: ObservableObject {
     @Published var panel: MenuPanel?
+    /// Whether the menu's window is on screen.
+    @Published private(set) var isVisible = false
     /// The menu's size, measured for FitWindowToContent.
     @Published var size = CGSize.zero {
         didSet { sizes[panel] = size }
@@ -412,13 +459,15 @@ final class MenuState: ObservableObject {
         if let shownObserver { NotificationCenter.default.removeObserver(shownObserver) }
         shownObserver = nil
         guard let window else { return }
+        isVisible = window.occlusionState.contains(.visible)
         shownObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let window = self.window, window.occlusionState.contains(.visible),
-                      self.size != .zero
-                else { return }
+                guard let self, let window = self.window else { return }
+                let visible = window.occlusionState.contains(.visible)
+                if visible != self.isVisible { self.isVisible = visible }
+                guard visible, self.size != .zero else { return }
                 FitWindowToContent.fit(window, to: self.size)
             }
         }

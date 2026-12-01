@@ -20,6 +20,8 @@ final class ProxyService {
     private(set) var state: State = .stopped
     /// What the user asked for. Unexpected exits are only retried while this is true.
     private(set) var isEnabled = false
+    /// The running mitmdump or mitmweb, for TunnelTraffic.
+    var processID: Int32? { process?.processIdentifier }
 
     struct Configuration: Equatable {
         /// Addon files, passed to mitmdump as `-s`.

@@ -18,7 +18,8 @@ opt in.
 - **Selective decryption:** only the hosts that addons name are decrypted.
 - **Split tunnel:** optionally, only DNS and decrypted hosts go through the tunnel. See
   [What goes through the tunnel](#what-goes-through-the-tunnel).
-- **QR code** for connecting, **mitmweb** on demand, a **live log**.
+- **QR code** for connecting, **mitmweb** on demand, a searchable **live log**, the
+  tunnel's **traffic** in the menu.
 - **Runs unattended**, e.g. on a Mac mini: restarts mitmproxy after crashes, starts at
   login, keeps the Mac awake.
 - **Homebrew install from source**, no Xcode or Developer ID. Updates and a complete
