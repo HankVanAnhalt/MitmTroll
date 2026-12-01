@@ -10,9 +10,10 @@ Devices connect to UDP 51820 on the Mac. From outside its network, they need a w
 
 Two conditions:
 
-1. **A public IP address**, not one shared with other customers (CGNAT, the rule with
-   mobile internet at home and with DS-Lite). Some providers hand one out on request, or
-   on mobile networks through another APN.
+1. **A public IPv4 address of your own.** Many connections share one with other customers
+   (carrier-grade NAT): nearly all mobile internet at home, and cable or fiber with
+   DS-Lite, which gives each customer IPv6 but shares IPv4. Some providers hand one out on
+   request, or on mobile networks through another APN.
 2. **Incoming connections allowed**: not blocked by the provider, forwardable by the
    router.
 
