@@ -1,5 +1,9 @@
 # Use MitmTroll away from home
 
+> Written down from the pitfalls I ran into when I set this up myself, step by step for
+> anyone doing it for the first time. If you've set up a server and WireGuard before, the
+> code blocks are all you need.
+
 Devices connect to UDP 51820 on the Mac. From outside its network, they need a way in.
 
 ## Can the internet reach your Mac?
@@ -59,7 +63,7 @@ AllowedIPs = 10.88.0.1/32
 PersistentKeepalive = 25
 ```
 
-Turn on **On-Demand** for Ethernet and Wi-Fi. Note the tunnel's **Public key**.
+Turn on **On-Demand** for Ethernet and/or Wi-Fi. Note the tunnel's **Public key**.
 
 **Server** again, with the Mac tunnel's public key:
 
@@ -100,6 +104,49 @@ as **Endpoint**. One tunnel works at home and away.
 - Handshake, but devices can't connect: `tcpdump -ni any udp port 51820` should show
   packets leaving on `wg0`. If not, check `ip_forward`, the `ufw route` rule and
   `iptables -t nat -L -n -v`; if so, the Mac's firewall has to allow `mitmdump`.
+
+## Reach the Mac itself
+
+For screen sharing or SSH from another computer, make it a peer of the relay's network of
+its own, e.g. `10.88.0.3`. It reaches the Mac at `10.88.0.2` directly, not through
+mitmproxy, and doesn't take the tunnel from your devices.
+
+**Other computer**, WireGuard app › **Add Empty Tunnel…**, below the generated `PrivateKey`:
+
+```ini
+Address = 10.88.0.3/32
+
+[Peer]
+PublicKey = <server.pub>
+Endpoint = <server IPv4>:51821
+AllowedIPs = 10.88.0.2/32
+PersistentKeepalive = 25
+```
+
+**Server**, with that tunnel's public key:
+
+```sh
+cat >> /etc/wireguard/wg0.conf <<'EOF'
+
+[Peer]
+PublicKey = <other computer's public key>
+AllowedIPs = 10.88.0.3/32
+EOF
+ufw route allow in on wg0 out on wg0
+systemctl restart wg-quick@wg0
+```
+
+**Mac**, in its tunnel: `AllowedIPs = 10.88.0.0/24`, so that its replies to the new peer
+go back through the tunnel.
+
+Then connect to `vnc://10.88.0.2` or `ssh 10.88.0.2`, with Screen Sharing or Remote Login
+on (System Settings › General › Sharing). For restarts while you're away, turn on
+automatic login, which needs FileVault off: MitmTroll starts at login, and the tunnel at
+the latest then too.
+
+Without the server work, [Tailscale](https://tailscale.com) and similar services do the
+same, installed on both computers: connect to the Mac's address in them. They're another
+service to run and trust.
 
 ## Speed
 
