@@ -1,5 +1,14 @@
 # FAQ
 
+**Why macOS, and why iPhone and iPad?**
+The host holds the certificate's private key and everything decrypted, so it should be a
+machine you control, at home rather than in a data center. On a Mac, they stay in your
+user's Library, which other accounts can't open, and MitmTroll keeps the GitHub token in
+the keychain. iOS and iPadOS trust mitmproxy's certificate in every app
+that doesn't pin its own; Android only in the few apps that opt in. A headless Linux
+version, e.g. for a Raspberry Pi, is an [idea](../README.md#ideas). Windows and Android
+can't be tested here; to try them, [fork it](../CONTRIBUTING.md#forks).
+
 **Do updates need the tunnel set up again?**
 No. Keys, certificate and settings live in `~/Library/Application Support/MitmTroll`,
 which updates don't touch.
@@ -40,6 +49,11 @@ devices' traffic.
 
 **Can the relay server read my traffic?**
 No, it only passes on encrypted WireGuard packets.
+
+**Why not run mitmproxy on the relay server instead?**
+It would hold the certificate's private key, which all your devices trust, and everything
+decrypted. Your traffic would also leave from a data center address, which many services
+treat with suspicion, and your local network would be out of reach.
 
 **An update failed.**
 MitmTroll keeps running. Homebrew's output is in `$TMPDIR/mitmtroll-update.log`. If the
