@@ -309,7 +309,8 @@ final class ProxyService {
     }
 
     /// MitmTroll's own addons, which the addons window doesn't list. See Support/Internal.
-    private static let internalAddons = ["Activity.py", "BlockLoopback.py", "SplitTunnel.py", "AddonOptions.py"]
+    /// SystemDNS.py comes after SplitTunnel.py, which answers some lookups itself.
+    private static let internalAddons = ["Activity.py", "BlockLoopback.py", "SplitTunnel.py", "SystemDNS.py", "AddonOptions.py"]
         .compactMap { Paths.supportFile("Internal/\($0)") }
 
     /// A child left behind by a crashed MitmTroll would keep the WireGuard port busy.

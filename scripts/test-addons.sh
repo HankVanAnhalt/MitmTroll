@@ -41,6 +41,15 @@ def _addon(name):
 
 split_tunnel = _addon("SplitTunnel")
 split_tunnel.SplitTunnel._is_tunnel_dns = staticmethod(lambda flow: True)
+system_dns = _addon("SystemDNS")
+system_dns.SystemDNS._is_tunnel_dns = staticmethod(lambda flow: True)
+if os.environ.get("TEST_RESOLV_CONF"):
+    system_dns.RESOLV_CONF = system_dns.Path(os.environ["TEST_RESOLV_CONF"])
+# In DNS mode, mitmproxy's resolver takes every lookup. In the tunnel, it leaves those that
+# an addon sent elsewhere, which DNS mode marks by giving them a server address at all.
+from mitmproxy.addons import dns_resolver
+_should_resolve = dns_resolver.DnsResolver._should_resolve
+dns_resolver.DnsResolver._should_resolve = staticmethod(lambda flow: _should_resolve(flow) and flow.server_conn.address is None)
 activity = _addon("Activity")
 block_loopback = _addon("BlockLoopback")
 # Regular mode stands in for WireGuard mode.
@@ -49,7 +58,7 @@ activity.mode_specs = stand_in
 if os.environ.get("TEST_BLOCK_LOOPBACK"):
     block_loopback.mode_specs = stand_in
 
-addons = [activity.addons[0], block_loopback.addons[0], split_tunnel.addons[0]]
+addons = [activity.addons[0], block_loopback.addons[0], split_tunnel.addons[0], system_dns.addons[0]]
 EOF
 
 failures=0
@@ -120,6 +129,17 @@ start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set 'split_tunnel_ho
 check "known host keeps its address" "$(lookup a.b.example.org A)" 198.18.0.2
 check "host no longer decrypted resolves as usual" "$(lookup example.com A | grep -c '^198\.18\.')" 0
 check "next new host gets the next address" "$(lookup c.example.org A)" 198.18.0.4
+stop
+
+echo "== System DNS"
+# A zone index, as macOS lists for a router that announces itself over IPv6, which mitmproxy can't read.
+printf 'nameserver fe80::1%%en0\nnameserver 1.1.1.1\n' > "$work/resolv.conf"
+TEST_RESOLV_CONF="$work/resolv.conf" start --mode "dns@$dns_port" --mode "regular@$proxy_port" \
+  --set 'split_tunnel_hosts=^example\.com$'
+check "other record types reach the first usable server" "$(answer cloudflare.com TYPE65)" "NOERROR 1"
+check "decrypted hosts still get no HTTPS record" "$(answer example.com TYPE65)" "NOERROR 0"
+printf 'nameserver 192.0.2.1\n' > "$work/resolv.conf"  # reserved for documentation, never answers
+check "a new network's server applies right away" "$(answer cloudflare.com TYPE65 | grep -c NOERROR)" 0
 stop
 
 echo "== Loopback block"

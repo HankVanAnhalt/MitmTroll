@@ -197,9 +197,9 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
   ([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)), as Homebrew would
   re-sign it during the install and break its notarization.
 - **MitmTroll's own addons** in [Support/Internal](Support/Internal) (split tunnel,
-  loopback block, activity, addon options) always load, last, and aren't listed in the
-  addons window. `ListAddonOptions.py` there never loads into the proxy: MitmTroll runs it
-  on its own to read the enabled addons' options.
+  loopback block, activity, system DNS, addon options) always load, last, and aren't
+  listed in the addons window. `ListAddonOptions.py` there never loads into the proxy:
+  MitmTroll runs it on its own to read the enabled addons' options.
 - **To update mitmproxy**, change version and checksums in
   [scripts/mitmproxy-archive.sh](scripts/mitmproxy-archive.sh) and the formula.
   `release.sh` refuses to release while they differ.
