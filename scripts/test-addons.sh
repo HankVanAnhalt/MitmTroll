@@ -149,6 +149,45 @@ stop
 # The readiness check in start() was refused too.
 check "refusal is logged" "$(grep -q 'Refused a connection from the tunnel to 127.0.0.1' "$work/mitmdump.log" && echo yes)" yes
 
+echo "== Block QUIC"
+# Without a WireGuard client there's no QUIC to send, so this calls the addon's hooks with
+# mitmproxy's own connection objects, inside mitmdump, and prints what happened.
+cat > "$work/quic-test.py" <<EOF
+import importlib.util, os, sys, types
+from mitmproxy import ctx
+from mitmproxy.connection import Client, Server
+from mitmproxy.proxy import context, layer, layers
+
+spec = importlib.util.spec_from_file_location("blockquic", "$PWD/Support/Addons/BlockQUIC.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+def decide(protocol, address):
+    addon = module.BlockQUIC()
+    client = Client(peername=("10.0.0.1", 50000), sockname=address, transport_protocol=protocol)
+    ctx_ = context.Context(client, ctx.options)
+    ctx_.server = Server(address=address, transport_protocol=protocol)
+    nextlayer = layer.NextLayer(ctx_)
+    addon.next_layer(nextlayer)
+    blocked = isinstance(nextlayer.layer, layers.UDPLayer)
+    if blocked:  # the flow that follows gets killed
+        flow = types.SimpleNamespace(client_conn=client, killed=False)
+        flow.kill = lambda: setattr(flow, "killed", True)
+        addon.udp_start(flow)
+        blocked = flow.killed
+    return "blocked" if blocked else "passed"
+
+def load(loader):
+    print("QUIC-TEST", decide("udp", ("198.18.0.5", 443)), decide("udp", ("198.18.0.5", 53)),
+          decide("udp", ("35.186.224.28", 443)), decide("tcp", ("198.18.0.5", 443)), flush=True)
+    os._exit(0)
+EOF
+quic=$("$mitmdump" -q --set server=false --set confdir="$work/conf" -s "$work/quic-test.py" 2>&1 | grep '^QUIC-TEST' || true)
+check "UDP 443 to a stand-in address is blocked without a ClientHello" "$(echo "$quic" | cut -d' ' -f2)" blocked
+check "other UDP ports to a stand-in address pass" "$(echo "$quic" | cut -d' ' -f3)" passed
+check "UDP 443 elsewhere without a ClientHello passes" "$(echo "$quic" | cut -d' ' -f4)" passed
+check "TCP to a stand-in address passes" "$(echo "$quic" | cut -d' ' -f5)" passed
+
 echo "== Addon options"
 mkdir -p "$work/options"
 cat > "$work/options/Opts.py" <<EOF
