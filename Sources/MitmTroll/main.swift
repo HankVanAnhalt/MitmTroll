@@ -81,12 +81,14 @@ struct MenuView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            VStack(spacing: 4) {
+            VStack(spacing: 10) {
                 heading
                 statusLine
                     .frame(maxWidth: 220)
             }
 
+            // Each icon has room for its round highlight above it, which reads as part of the
+            // gap; pulled up by that much, the status line sits midway between title and icons.
             HStack(spacing: 16) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
                     proxy.isEnabled ? proxy.stop() : proxy.start()
@@ -98,6 +100,7 @@ struct MenuView: View {
                             hasBadge: updater.available != nil && menu.panel != .tools) { menu.toggle(.tools) }
                 RoundButton(systemImage: "power") { NSApplication.shared.terminate(nil) }
             }
+            .padding(.top, -6)
 
             switch menu.panel {
             case .connect: ConnectView(proxy: proxy, activity: activity).transition(Self.panelTransition)
