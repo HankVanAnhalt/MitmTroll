@@ -95,9 +95,17 @@ final class TunnelTraffic {
     /// E.g. "1.2 MB/s" or "512 B/s", in English like the rest of the interface. "bytes" is
     /// shortened to "B", so that the line stays clear of the title below it.
     nonisolated static func format(_ bytesPerSecond: Double) -> String {
+        let (number, unit) = parts(bytesPerSecond)
+        return "\(number) \(unit)"
+    }
+
+    /// The number and the unit apart, e.g. ("1.2", "MB/s"), so that only the number animates.
+    nonisolated static func parts(_ bytesPerSecond: Double) -> (number: String, unit: String) {
         let style = ByteCountFormatStyle(style: .file, allowedUnits: .all, spellsOutZero: false,
                                          includesActualByteCount: false, locale: Locale(identifier: "en"))
         let text = Int64(bytesPerSecond.rounded()).formatted(style)
-        return text.replacingOccurrences(of: #" bytes?$"#, with: " B", options: .regularExpression) + "/s"
+        guard let space = text.lastIndex(of: " ") else { return (text, "B/s") }
+        let unit = String(text[text.index(after: space)...])
+        return (String(text[..<space]), (unit.hasPrefix("byte") ? "B" : unit) + "/s")
     }
 }

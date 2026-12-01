@@ -158,20 +158,70 @@ struct MenuView: View {
     private var statusLine: some View {
         // Redraws now and then, so that "2 minutes ago" moves on while the menu is open.
         TimelineView(.periodic(from: .now, by: 30)) { _ in
-            let (color, text) = status
-            // The dot is part of the text, so that it stays at the start when a message wraps.
-            Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 8)).foregroundStyle(color))  \(text)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                // The sentence turns into the traffic, and new readings roll over.
-                .contentTransition(.numericText())
-                .animation(.easeInOut(duration: 0.4), value: text)
+            Group {
+                if let rates = activeRates {
+                    trafficStatus(rates)
+                } else {
+                    let (color, text) = status
+                    // The dot is part of the text, so that it stays at the start when a message wraps.
+                    Text("\(Self.dot(color))  \(text)")
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .transition(.opacity)
+            .animation(.easeInOut(duration: 0.3), value: activeRates == nil)
         }
         .help(proxy.state == .running && updater.state == .idle
             ? "Green while a device sends traffic through the tunnel, with how fast, as the device sees it: ↓ what it receives, ↑ what it sends. If it lights up while all your devices have their tunnel off, someone else has the key: make new ones in the QR code panel."
             : "")
+    }
+
+    private static func dot(_ color: Color) -> Text {
+        Text(Image(systemName: "circle.fill")).font(.system(size: 8)).foregroundStyle(color)
+    }
+
+    /// The traffic while a device uses the tunnel, once it has been measured.
+    private var activeRates: TunnelTraffic.Rates? {
+        statusText == nil && activity.isActive ? traffic.rates : nil
+    }
+
+    /// The dot and both rates, arrows in the middle: "1.2 MB/s ↓ ↑ 80 kB/s". Each rate has the
+    /// room of the widest one it can be, so the line keeps its width and the dot stays put;
+    /// the left one ends at the arrows, the right one starts there.
+    private func trafficStatus(_ rates: TunnelTraffic.Rates) -> some View {
+        HStack(spacing: 6) {
+            Self.dot(.green)
+            HStack(spacing: 4) {
+                rate(rates.down, alignment: .trailing)
+                HStack(spacing: 4) {
+                    Text("↓")
+                    Text("↑")
+                }
+                rate(rates.up, alignment: .leading)
+            }
+        }
+    }
+
+    private func rate(_ bytesPerSecond: Double, alignment: Alignment) -> some View {
+        let (number, unit) = TunnelTraffic.parts(bytesPerSecond)
+        return ZStack(alignment: alignment) {
+            Self.rateText("999.9", "MB/s").hidden()
+            Self.rateText(number, unit)
+                // Only the number rolls over to a new reading.
+                .animation(.smooth(duration: 0.25), value: number)
+        }
+    }
+
+    private static func rateText(_ number: String, _ unit: String) -> some View {
+        HStack(spacing: 3) {
+            Text(number)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Text(unit)
+        }
     }
 
     private var status: (Color, String) {
@@ -184,11 +234,8 @@ struct MenuView: View {
             }
             return (color, statusText)
         }
-        if activity.isActive {
-            // The traffic is measured once the menu is open; until the first rate, the sentence.
-            guard let rates = traffic.rates else { return (.green, "A device is using the tunnel") }
-            return (.green, "↓ \(TunnelTraffic.format(rates.down))  ↑ \(TunnelTraffic.format(rates.up))")
-        }
+        // Until the first rate is measured; then trafficStatus takes over.
+        if activity.isActive { return (.green, "A device is using the tunnel") }
         guard let lastSeen = activity.lastSeen else {
             return (.secondary.opacity(0.4), "No device has used the tunnel yet")
         }

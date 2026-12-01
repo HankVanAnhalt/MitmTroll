@@ -29,5 +29,7 @@ struct TunnelTrafficTests {
         #expect(TunnelTraffic.format(512) == "512 B/s")
         #expect(TunnelTraffic.format(80_000) == "80 kB/s")
         #expect(TunnelTraffic.format(1_234_567) == "1.2 MB/s")
+        #expect(TunnelTraffic.parts(1_234_567) == ("1.2", "MB/s"))
+        #expect(TunnelTraffic.parts(512) == ("512", "B/s"))
     }
 }
