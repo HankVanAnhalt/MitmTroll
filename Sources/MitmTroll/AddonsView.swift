@@ -29,12 +29,15 @@ struct AddonsView: View {
                 .frame(maxWidth: .infinity, minHeight: 80)
         } else {
             List(library.addons) { addon in
-                AddonRow(addon: addon, library: library)
+                AddonRow(addon: addon, library: library) { form.optionsAddon = addon }
             }
             .listStyle(.inset)
             .frame(minHeight: 200)
+            .sheet(item: $form.optionsAddon) { addon in
+                AddonOptionsView(addon: addon, library: library)
+            }
         }
-        Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to files apply automatically. Output goes to ~/Library/Logs/MitmTroll/mitmdump.log.")
+        Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to files apply automatically. The slider button sets an addon's options. Output goes to ~/Library/Logs/MitmTroll/mitmdump.log.")
             .captionStyle()
     }
 
@@ -171,6 +174,16 @@ struct AddonsView: View {
 private struct AddonRow: View {
     let addon: AddonFile
     let library: AddonLibrary
+    let showOptions: () -> Void
+
+    /// Only enabled addons' options are known: reading them runs the addon.
+    private var hasOptions: Bool {
+        switch library.options[addon.id] {
+        case .options(let options): !options.isEmpty
+        case .failed: true
+        case nil: false
+        }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -204,6 +217,11 @@ private struct AddonRow: View {
 
             Spacer()
 
+            if library.isEnabled(addon), hasOptions {
+                Button(action: showOptions) { Image(systemName: "slider.horizontal.3") }
+                    .buttonStyle(.borderless)
+                    .help("Options")
+            }
             Button { NSWorkspace.shared.activateFileViewerSelecting([addon.url]) } label: {
                 Image(systemName: "magnifyingglass")
             }
@@ -254,4 +272,6 @@ private final class AddonForm: ObservableObject {
     @Published var repoURL = ""
     @Published var token = ""
     @Published var isAdding = false
+    /// The addon whose options sheet is open.
+    @Published var optionsAddon: AddonFile?
 }

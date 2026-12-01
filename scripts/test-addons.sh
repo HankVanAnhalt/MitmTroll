@@ -129,6 +129,57 @@ stop
 # The readiness check in start() was refused too.
 check "refusal is logged" "$(grep -q 'Refused a connection from the tunnel to 127.0.0.1' "$work/mitmdump.log" && echo yes)" yes
 
+echo "== Addon options"
+mkdir -p "$work/options"
+cat > "$work/options/Opts.py" <<EOF
+from collections.abc import Sequence
+from typing import Optional
+from mitmproxy import ctx
+
+def load(loader):
+    loader.add_option("t_list", Sequence[str], ["a", "b"], "A list.")
+    loader.add_option("t_int", int, 24, "A number.")
+    loader.add_option("t_choice", str, "x", "A choice.", choices=["x", "y"])
+    loader.add_option("t_ostr", Optional[str], None, "Maybe text.")
+
+def configure(updated):
+    with open("$work/options/values", "w") as f:
+        f.write(f"{ctx.options.t_list} {ctx.options.t_int}")
+
+def running():
+    open("$work/options/running", "w").close()
+EOF
+echo "import missing_module" > "$work/options/Broken.py"
+
+MITMTROLL_LIST_OPTIONS="[\"$work/options/Opts.py\", \"$work/options/Broken.py\"]" \
+  "$mitmdump" -q --set server=false --set confdir="$work/conf" -s Support/Internal/ListAddonOptions.py \
+  > "$work/options/list.txt" 2>&1
+listed=$(grep '^MITMTROLL-OPTIONS ' "$work/options/list.txt" || true)
+check "lists a list option with its default" \
+  "$(echo "$listed" | grep -c '"name": "t_list", "type": "sequence of str", "default": \["a", "b"\]')" 1
+check "lists choices" "$(echo "$listed" | grep -c '"name": "t_choice", "type": "str", "default": \["x"\], "help": "A choice.", "choices": \["x", "y"\]')" 1
+check "lists None as no value" "$(echo "$listed" | grep -c '"name": "t_ostr", "type": "optional str", "default": \[\]')" 1
+check "reports an addon that fails to load" "$(echo "$listed" | grep -c '"error": "ModuleNotFoundError')" 1
+check "listing doesn't start the addon" "$(test -f "$work/options/running" && echo yes || echo no)" no
+
+printf 't_list:\n  - from-config\nt_int: 5\n' > "$work/conf/config.yaml"
+"$mitmdump" --set server=false --set confdir="$work/conf" -s "$work/options/Opts.py" -s Support/Internal/AddonOptions.py \
+  --set 'mitmtroll_addon_options={"t_list": ["c", "d"]}' > "$work/options/apply.txt" 2>&1 &
+pid=$!
+sleep 4
+check "the addons window wins over config.yaml" "$(cat "$work/options/values")" "['c', 'd'] 5"
+# A changed help text makes mitmproxy reset the option to its default when the addon reloads.
+sed -i '' 's/"A list."/"A changed list."/' "$work/options/Opts.py"
+sleep 3
+check "options are set again when their definition changes" "$(cut -d' ' -f1-2 "$work/options/values")" "['c', 'd']"
+stop
+rm "$work/conf/config.yaml"
+if grep -q "Traceback\|Couldn't set" "$work/options/apply.txt"; then
+  echo "FAIL  setting addon options logged an error:"
+  cat "$work/options/apply.txt"
+  failures=$((failures + 1))
+fi
+
 if grep -q "Traceback" "$work/mitmdump.log"; then
   echo "FAIL  mitmdump logged an exception:"
   cat "$work/mitmdump.log"

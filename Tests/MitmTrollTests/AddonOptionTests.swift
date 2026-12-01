@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import MitmTroll
+
+func option(_ type: String, default value: [String], choices: [String]? = nil) -> AddonOption {
+    AddonOption(name: "test", type: type, default: value, help: "", choices: choices)
+}
+
+struct AddonOptionTests {
+    @Test func kinds() {
+        #expect(option("bool", default: ["true"]).kind == .bool)
+        #expect(option("optional int", default: []).kind == .int)
+        #expect(option("sequence of str", default: []).kind == .list)
+        #expect(option("optional str", default: []).kind == .text)
+        #expect(option("str", default: ["a"], choices: ["a", "b"]).kind == .choice(["a", "b"]))
+    }
+
+    @Test func theDefaultIsNotSaved() {
+        #expect(option("int", default: ["24"]).values(from: " 24 ") == .success(nil))
+        #expect(option("sequence of str", default: ["a", "b"]).values(from: "a\n\n b \n") == .success(nil))
+        #expect(option("optional str", default: []).values(from: "  ") == .success(nil))
+    }
+
+    @Test func listsTakeOneItemPerLine() {
+        #expect(option("sequence of str", default: []).values(from: "a\r\nb\n") == .success(["a", "b"]))
+    }
+
+    @Test func numbersAreChecked() {
+        #expect(option("int", default: ["24"]).values(from: "-3") == .success(["-3"]))
+        #expect(option("int", default: ["24"]).values(from: "abc") == .failure(.init(message: "Not a whole number.")))
+    }
+
+    /// `--set` can't make a list empty or an optional value None.
+    @Test func emptyIsOnlyAllowedWhereItIsTheDefault() {
+        #expect(option("sequence of str", default: ["a"]).values(from: "") == .failure(.init(message: "Can't be empty.")))
+        #expect(option("optional int", default: ["5"]).values(from: "") == .failure(.init(message: "Can't be empty.")))
+        #expect(option("int", default: ["24"]).values(from: "") == .failure(.init(message: "Can't be empty.")))
+    }
+
+    /// E.g. a saved value that the addon no longer offers.
+    @Test func choicesAreChecked() {
+        #expect(option("str", default: ["a"], choices: ["a", "b"]).values(from: "c")
+            == .failure(.init(message: "Not one of the choices.")))
+    }
+
+    @Test func aPlainStringMayBeEmpty() {
+        #expect(option("str", default: ["x"]).values(from: "") == .success([""]))
+    }
+
+    @Test func savedValuesAreCheckedAgainstTheCurrentType() {
+        #expect(option("int", default: ["1"]).accepts(["abc"]) == false)
+        #expect(option("bool", default: ["true"]).accepts(["false"]))
+        #expect(option("str", default: ["a"], choices: ["a", "b"]).accepts(["c"]) == false)
+    }
+
+    @Test func readsTheListerOutput() throws {
+        let output = """
+            [12:00:00.000] Loading script /x/AddonOptions.py
+            MITMTROLL-OPTIONS {"/a/A.py": {"options": [{"name": "a_hosts", "type": "sequence of str", \
+            "default": ["x"], "help": "Hosts.", "choices": null}]}, "/a/B.py": {"error": "SyntaxError: bad"}}
+
+            """
+        let lists = try #require(AddonOptionReader.parse(Data(output.utf8)))
+        #expect(lists["/a/A.py"] == .options([AddonOption(
+            name: "a_hosts", type: "sequence of str", default: ["x"], help: "Hosts.", choices: nil)]))
+        #expect(lists["/a/B.py"] == .failed("SyntaxError: bad"))
+        #expect(AddonOptionReader.parse(Data("Traceback ...".utf8)) == nil)
+    }
+}

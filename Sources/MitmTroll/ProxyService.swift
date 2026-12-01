@@ -28,6 +28,9 @@ final class ProxyService {
         var allowHosts: [String] = []
         /// The same hosts without ports, for SplitTunnel.py.
         var splitTunnelHosts: [String] = []
+        /// Addon options set in the addons window, for AddonOptions.py: the strings
+        /// `--set name=value` would take, one per list item.
+        var options: [String: [String]] = [:]
     }
 
     /// mitmproxy reloads an addon when its file changes, but anything else here takes a restart.
@@ -217,6 +220,12 @@ final class ProxyService {
             ]
             arguments += configuration.allowHosts.flatMap { ["--allow-hosts", $0] }
             arguments += configuration.scripts.flatMap { ["-s", $0] }
+            if !configuration.options.isEmpty {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                let json = String(decoding: try encoder.encode(configuration.options), as: UTF8.self)
+                arguments += ["--set", "mitmtroll_addon_options=\(json)"]
+            }
             // MitmTroll's own addons come last, so that an addon answering a DNS lookup itself,
             // e.g. to block a host, wins over the split tunnel.
             arguments += configuration.splitTunnelHosts.flatMap { ["--set", "split_tunnel_hosts=\($0)"] }
@@ -300,7 +309,7 @@ final class ProxyService {
     }
 
     /// MitmTroll's own addons, which the addons window doesn't list. See Support/Internal.
-    private static let internalAddons = ["Activity.py", "BlockLoopback.py", "SplitTunnel.py"]
+    private static let internalAddons = ["Activity.py", "BlockLoopback.py", "SplitTunnel.py", "AddonOptions.py"]
         .compactMap { Paths.supportFile("Internal/\($0)") }
 
     /// A child left behind by a crashed MitmTroll would keep the WireGuard port busy.

@@ -136,6 +136,10 @@ final class AddonLibrary {
         /// Addons from repositories that MitmTroll has come across. Any other one is new and
         /// starts switched off. nil in settings saved before this existed.
         var seen: Set<String>?
+        /// Addon options set in the addons window, by option name. Kept while their addon is
+        /// off or gone, so that they apply again when it's back. nil in settings saved before
+        /// this existed.
+        var options: [String: [String]]?
 
         /// Switches off addons from repositories that weren't there before, so that code that
         /// arrives with a sync neither runs nor gets hosts decrypted before the user has
@@ -163,6 +167,8 @@ final class AddonLibrary {
     private(set) var errors: [String: String] = [:]
     /// Errors not tied to one repository.
     var message: String?
+    /// The options of each enabled addon, by addon ID, once read. See AddonOptionReader.
+    private(set) var options: [String: AddonOptionList] = [:]
 
     /// Called when what mitmdump has to load changes.
     @ObservationIgnored var onChange: (() -> Void)?
@@ -173,6 +179,9 @@ final class AddonLibrary {
     /// The token, read from the keychain at most once per launch: reading may make macOS ask
     /// for permission, and repositories syncing at the same time should share that one question.
     @ObservationIgnored private var tokenRead: Task<String?, Error>?
+    /// The enabled addons whose options were last read, with their modification dates.
+    @ObservationIgnored private var optionsFingerprint: [String: Date]?
+    @ObservationIgnored private var optionsRead: Task<Void, Never>?
 
     static let defaultFolder = Paths.support.appending(path: "Addons")
     private static let settingsFile = Paths.support.appending(path: "addons.json")
@@ -235,10 +244,47 @@ final class AddonLibrary {
         // mitm.it serves the certificate for installation and must always be decrypted.
         let hosts = ["^mitm\\.it:\\d+$"] + enabled.flatMap(\.header.allowHostPatterns)
         let splitTunnelHosts = ["^mitm\\.it$"] + enabled.flatMap(\.header.splitTunnelPatterns)
+        // A value that no longer fits its option, e.g. after the addon changed its type, can
+        // make mitmproxy ignore the whole addon. Values of options no enabled addon has are
+        // passed on: mitmproxy ignores them.
+        let known = Dictionary(enabled.flatMap { options[$0.id]?.options ?? [] }.map { ($0.name, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        let values = (settings.options ?? [:]).filter { name, values in known[name]?.accepts(values) ?? true }
         return ProxyService.Configuration(
             scripts: enabled.map(\.url.path),
             allowHosts: Self.unique(hosts),
-            splitTunnelHosts: Self.unique(splitTunnelHosts))
+            splitTunnelHosts: Self.unique(splitTunnelHosts),
+            options: values)
+    }
+
+    /// Sets addon options; nil goes back to the default.
+    func setOptions(_ values: [String: [String]?]) {
+        var options = settings.options ?? [:]
+        for (name, value) in values { options[name] = value }
+        guard options != (settings.options ?? [:]) else { return }
+        settings.options = options
+        save()
+    }
+
+    /// Reads the options of the enabled addons again if any of them was added, removed or
+    /// changed. Only enabled addons: reading runs an addon's code, and addons from
+    /// repositories start switched off so that nothing runs before the user has read them.
+    private func readOptionsIfChanged() {
+        let enabled = addons.filter(isEnabled)
+        let fingerprint = Dictionary(enabled.map { ($0.url.path, $0.modified) }, uniquingKeysWith: { first, _ in first })
+        guard fingerprint != optionsFingerprint else { return }
+        optionsFingerprint = fingerprint
+        optionsRead?.cancel()
+        let scripts = enabled.map(\.url.path)
+        optionsRead = Task {
+            let read = await Task.detached { AddonOptionReader.read(scripts) }.value
+            guard !Task.isCancelled, fingerprint == optionsFingerprint else { return }
+            let found = Dictionary(enabled.compactMap { addon in read[addon.url.path].map { (addon.id, $0) } },
+                                   uniquingKeysWith: { first, _ in first })
+            guard found != options else { return }
+            options = found
+            onChange?()  // values that don't fit their option are left out
+        }
     }
 
     private static func unique(_ patterns: [String]) -> [String] {
@@ -251,6 +297,7 @@ final class AddonLibrary {
     func setEnabled(_ addon: AddonFile, _ isEnabled: Bool) {
         if isEnabled { settings.disabled.remove(addon.id) } else { settings.disabled.insert(addon.id) }
         save()
+        readOptionsIfChanged()
     }
 
     /// What switching to another addon folder involves, for asking the user first.
@@ -394,6 +441,7 @@ final class AddonLibrary {
         } else if changed {
             onChange?()
         }
+        readOptionsIfChanged()
     }
 
     private static func fingerprint(of files: [ScannedFile]) -> [String: Date] {
