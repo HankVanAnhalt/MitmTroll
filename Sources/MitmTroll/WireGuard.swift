@@ -27,6 +27,9 @@ enum WireGuard {
               let raw = Data(base64Encoded: keys.serverKey),
               let serverKey = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)
         else { return nil }
+        // Freshly written by mitmdump, which doesn't protect it. Paths.createDirectories does
+        // on every start; this covers the time until then.
+        Paths.protectWireGuardKeys()
         let serverPublicKey = serverKey.publicKey.rawRepresentation.base64EncodedString()
         return """
             [Interface]

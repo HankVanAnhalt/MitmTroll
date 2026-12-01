@@ -362,5 +362,16 @@ enum Paths {
 
     static func createDirectories() throws {
         try FileManager.default.createDirectory(at: confdir, withIntermediateDirectories: true)
+        // The folders hold the certificate's and the tunnel's private keys. ~/Library is closed
+        // to other users already; this keeps them closed when copied elsewhere, e.g. by a backup.
+        for folder in [support, confdir] {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        protectWireGuardKeys()
+    }
+
+    /// mitmproxy writes wireguard.conf readable by everyone, unlike its CA key.
+    static func protectWireGuardKeys() {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: wireGuardKeys.path)
     }
 }
