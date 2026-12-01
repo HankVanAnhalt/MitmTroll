@@ -150,32 +150,25 @@ stop
 check "refusal is logged" "$(grep -q 'Refused a connection from the tunnel to 127.0.0.1' "$work/mitmdump.log" && echo yes)" yes
 
 echo "== Block QUIC"
-# Without a WireGuard client there's no QUIC to send, so this calls the addon's hooks with
-# mitmproxy's own connection objects, inside mitmdump, and prints what happened.
+# Without a WireGuard client there's no QUIC to send, so this calls the addon's hook with
+# mitmproxy's own connection objects, inside mitmdump, and prints what it decided.
 cat > "$work/quic-test.py" <<EOF
-import importlib.util, os, sys, types
+import importlib.util, os
 from mitmproxy import ctx
 from mitmproxy.connection import Client, Server
-from mitmproxy.proxy import context, layer, layers
+from mitmproxy.proxy import context, layer
 
 spec = importlib.util.spec_from_file_location("blockquic", "$PWD/Support/Addons/BlockQUIC.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 def decide(protocol, address):
-    addon = module.BlockQUIC()
     client = Client(peername=("10.0.0.1", 50000), sockname=address, transport_protocol=protocol)
     ctx_ = context.Context(client, ctx.options)
     ctx_.server = Server(address=address, transport_protocol=protocol)
     nextlayer = layer.NextLayer(ctx_)
-    addon.next_layer(nextlayer)
-    blocked = isinstance(nextlayer.layer, layers.UDPLayer)
-    if blocked:  # the flow that follows gets killed
-        flow = types.SimpleNamespace(client_conn=client, killed=False)
-        flow.kill = lambda: setattr(flow, "killed", True)
-        addon.udp_start(flow)
-        blocked = flow.killed
-    return "blocked" if blocked else "passed"
+    module.BlockQUIC().next_layer(nextlayer)
+    return "blocked" if isinstance(nextlayer.layer, module.Refuse) else "passed"
 
 def load(loader):
     print("QUIC-TEST", decide("udp", ("198.18.0.5", 443)), decide("udp", ("198.18.0.5", 53)),
@@ -187,6 +180,47 @@ check "UDP 443 to a stand-in address is blocked without a ClientHello" "$(echo "
 check "other UDP ports to a stand-in address pass" "$(echo "$quic" | cut -d' ' -f3)" passed
 check "UDP 443 elsewhere without a ClientHello passes" "$(echo "$quic" | cut -d' ' -f4)" passed
 check "TCP to a stand-in address passes" "$(echo "$quic" | cut -d' ' -f5)" passed
+
+# Blocked must mean that nothing gets through. A UDP server counts what reaches it, behind
+# mitmdump in reverse mode, with the addon told that this server is a decrypted host.
+udp_port=18409
+cat > "$work/udp-count.py" <<EOF
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", $udp_port))
+count = 0
+while True:
+    s.recvfrom(4096)
+    count += 1
+    open("$work/udp-count", "w").write(str(count))
+EOF
+cat > "$work/quic-harness.py" <<EOF
+import importlib.util, ipaddress
+spec = importlib.util.spec_from_file_location("blockquic", "$PWD/Support/Addons/BlockQUIC.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.STAND_INS = ipaddress.IPv4Network("127.0.0.0/8")
+module.QUIC_PORT = $udp_port
+addons = module.addons
+EOF
+python3 "$work/udp-count.py" &
+counter=$!
+"$mitmdump" --mode "reverse:udp://127.0.0.1:$udp_port@$proxy_port" --set confdir="$work/conf" \
+  -s "$work/quic-harness.py" > "$work/mitmdump.log" 2>&1 &
+pid=$!
+sleep 3
+python3 -c "
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+for _ in range(5):
+    s.sendto(b'quic' * 20, ('127.0.0.1', $proxy_port))
+    time.sleep(0.2)
+"
+sleep 1
+stop
+kill "$counter" 2>/dev/null; wait "$counter" 2>/dev/null || true
+check "no datagram of a blocked connection reaches the server" "$(cat "$work/udp-count" 2>/dev/null || echo 0)" 0
+check "the block is logged once" "$(grep -c 'Blocked QUIC' "$work/mitmdump.log")" 1
 
 echo "== Addon options"
 mkdir -p "$work/options"

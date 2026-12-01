@@ -14,11 +14,12 @@ tested, and some apps behave differently when their QUIC connection is intercept
 So this addon drops QUIC connections to every host that MitmTroll decrypts, which makes
 those apps fall back to TCP. QUIC to all other hosts passes through untouched.
 
-It recognizes them in two ways. By the host name in the connection's first packet (the
-ClientHello), and by the address: MitmTroll gives decrypted hosts stand-in addresses from
-198.18.0.0/15, so UDP to port 443 of such an address is QUIC to a decrypted host, even
-when its first packet has no readable host name, e.g. when packets arrive out of order or
-a QUIC connection moves over from another network. mitmproxy would pass those through.
+It recognizes them in two ways. By the address: MitmTroll gives decrypted hosts stand-in
+addresses from 198.18.0.0/15, so UDP to port 443 of such an address is QUIC to a decrypted
+host, even when its first packet has no readable host name, e.g. when packets arrive out
+of order or a QUIC connection moves over from another network. And by the host name in
+the connection's first packet (the ClientHello), for apps that reach a decrypted host by
+its real address.
 
 When to switch it off: to look at an app's HTTP/3 traffic itself, or for an app that has
 no TCP fallback.
@@ -29,8 +30,9 @@ What it shows about writing addons
   line: it works on connections before anything is decrypted, so it doesn't need any host
   decrypted for itself. An addon that changes requests or responses lists the hosts it
   needs, e.g. `#!hostname = api.example.com, *.cdn.example.com`.
-* Connection-level hooks (next_layer, udp_start) instead of the HTTP hooks (request,
-  response) most addons use.
+* A connection-level hook (next_layer) instead of the HTTP hooks (request, response) most
+  addons use, and a layer of its own: mitmproxy runs every connection through a stack of
+  layers, one per protocol, and next_layer decides which comes next.
 * Reading mitmproxy's options (ctx.options.allow_hosts) and logging.
 
 Event hooks: https://docs.mitmproxy.org/stable/api/events.html
@@ -41,9 +43,10 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
+import time
 
-from mitmproxy import ctx, udp
-from mitmproxy.proxy import layer, layers
+from mitmproxy import ctx
+from mitmproxy.proxy import commands, events, layer
 from mitmproxy.proxy.layers.quic import quic_parse_client_hello_from_datagrams
 
 # Log lines end up in ~/Library/Logs/MitmTroll/mitmdump.log.
@@ -53,6 +56,9 @@ log = logging.getLogger(__name__)
 # with Support/Internal/SplitTunnel.py.
 STAND_INS = ipaddress.IPv4Network("198.18.0.0/15")
 QUIC_PORT = 443
+# An app retries, and every datagram that comes after a refusal is a new connection to
+# mitmproxy. One log line per host and this many seconds is enough.
+LOG_EVERY = 60
 
 
 def is_stand_in(host: str) -> bool:
@@ -62,11 +68,24 @@ def is_stand_in(host: str) -> bool:
         return False  # a host name, or not an address at all
 
 
+class Refuse(layer.Layer):
+    """A layer that closes the connection as soon as it starts.
+
+    There's no ready-made "reject" layer. Handing the connection to mitmproxy's raw UDP
+    layer and killing its flow doesn't do it either: in mitmproxy 12, the UDP layer goes on
+    relaying a killed flow, so the app's QUIC would get through after all.
+    """
+
+    def _handle_event(self, event: events.Event) -> layer.CommandGenerator[None]:
+        if isinstance(event, events.Start):
+            yield commands.CloseConnection(self.context.client)
+        else:
+            yield from ()  # nothing more to do; the connection is gone
+
+
 class BlockQUIC:
     def __init__(self) -> None:
-        # Connections chosen in next_layer() and dropped in udp_start(), by client
-        # connection ID, with the host name for the log.
-        self._blocked: dict[str, str] = {}
+        self._logged: dict[str, float] = {}  # host -> when it was last logged
 
     def next_layer(self, nextlayer: layer.NextLayer) -> None:
         """Called whenever mitmproxy has to decide which protocol a connection speaks.
@@ -85,7 +104,7 @@ class BlockQUIC:
         # enough, without waiting for a ClientHello that may never come.
         host, port, *_ = context.server.address
         if port == QUIC_PORT and is_stand_in(host):
-            self._block(nextlayer, f"a decrypted host ({host})")
+            self._refuse(nextlayer, f"a decrypted host ({host})")
             return
 
         # The first bytes of a QUIC connection contain the TLS ClientHello, including the
@@ -103,20 +122,14 @@ class BlockQUIC:
         target = f"{hello.sni}:{port}"
         if not any(re.search(pattern, target, re.IGNORECASE) for pattern in ctx.options.allow_hosts):
             return  # not decrypted anyway, so QUIC can stay
-        self._block(nextlayer, hello.sni)
+        self._refuse(nextlayer, hello.sni)
 
-    def _block(self, nextlayer: layer.NextLayer, name: str) -> None:
-        # There's no "reject" layer. Instead, hand the connection to mitmproxy's raw UDP
-        # layer. It creates a UDP flow, which udp_start() below receives and kills.
-        self._blocked[nextlayer.context.client.id] = name
-        nextlayer.layer = layers.UDPLayer(nextlayer.context)
-
-    def udp_start(self, flow: udp.UDPFlow) -> None:
-        """Called when a raw UDP flow starts."""
-        sni = self._blocked.pop(flow.client_conn.id, None)
-        if sni is not None:
-            flow.kill()
-            log.info(f"Blocked QUIC to {sni}, the app falls back to TCP")
+    def _refuse(self, nextlayer: layer.NextLayer, name: str) -> None:
+        nextlayer.layer = Refuse(nextlayer.context)
+        now = time.monotonic()
+        if now - self._logged.get(name, -LOG_EVERY) >= LOG_EVERY:
+            self._logged[name] = now
+            log.info(f"Blocked QUIC to {name}, the app falls back to TCP")
 
 
 addons = [BlockQUIC()]
