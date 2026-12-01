@@ -19,10 +19,14 @@ enum MitmproxyRuntime {
 
     static let root = Paths.support.appending(path: "runtime")
 
+    /// The proxy and the addon options reader ask at the same time on the first launch of a
+    /// new release, and two unpacks would remove each other's files.
+    private static let lock = NSLock()
+
     /// Blocks while unpacking (a second or two, once per mitmproxy release), so call it off
     /// the main thread.
     static func executable(_ tool: Tool) throws -> URL? {
-        guard let directory = try binDirectory() else { return nil }
+        guard let directory = try lock.withLock({ try binDirectory() }) else { return nil }
         let url = directory.appending(path: tool.rawValue)
         return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
     }
