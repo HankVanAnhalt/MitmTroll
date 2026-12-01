@@ -50,10 +50,18 @@ devices' traffic.
 **Can the relay server read my traffic?**
 No, it only passes on encrypted WireGuard packets.
 
+**How should the Mac's firewall be set?**
+On, but without "Block all incoming connections": devices connect to `mitmdump` on UDP
+51820, and to `mitmweb` instead while it's open. With "Automatically allow downloaded
+signed software" on, both stay allowed after mitmproxy updates; otherwise allow
+`mitmproxy.app` (or both tools) under System Settings › Network › Firewall › Options.
+Stealth mode is fine, but then the Mac doesn't answer ping.
+
 **Why not run mitmproxy on the relay server instead?**
 It would hold the certificate's private key, which all your devices trust, and everything
 decrypted. Your traffic would also leave from a data center address, which many services
-treat with suspicion, and your local network would be out of reach.
+treat with suspicion. Your local network would be out of the tunnel's reach: safer if its
+key leaks, but no file or screen sharing from away.
 
 **An update failed.**
 MitmTroll keeps running. Homebrew's output is in `$TMPDIR/mitmtroll-update.log`. If the

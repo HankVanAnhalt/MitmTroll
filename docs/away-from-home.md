@@ -103,7 +103,8 @@ as **Endpoint**. One tunnel works at home and away.
   firewall; packets mean swapped keys.
 - Handshake, but devices can't connect: `tcpdump -ni any udp port 51820` should show
   packets leaving on `wg0`. If not, check `ip_forward`, the `ufw route` rule and
-  `iptables -t nat -L -n -v`; if so, the Mac's firewall has to allow `mitmdump`.
+  `iptables -t nat -L -n -v`; if so, the Mac's firewall has to allow `mitmdump` and
+  `mitmweb` (see the [FAQ](faq.md)).
 
 ## Reach the Mac itself
 
