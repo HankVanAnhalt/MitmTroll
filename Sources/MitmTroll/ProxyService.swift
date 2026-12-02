@@ -62,7 +62,8 @@ final class ProxyService {
         let inspectorURL = lines.lazy
             .filter { $0.contains("Web server listening at") }
             .compactMap { $0.firstMatch(of: #/https?://\S+/#).flatMap { URL(string: String($0.output)) } }
-            .first
+            // An addon can print that line too; mitmweb's own address is local.
+            .first { ["127.0.0.1", "localhost", "::1"].contains($0.host() ?? "") }
         Task { @MainActor in
             self?.log.append(lines.map(MitmproxyOutput.redact))
             if let inspectorURL { self?.inspectorDidStart(at: inspectorURL) }
@@ -138,7 +139,7 @@ final class ProxyService {
     }
 
     private func inspectorDidStart(at url: URL) {
-        guard isInspecting else { return }
+        guard isInspecting, tool == .mitmweb, inspectorURL == nil else { return }
         inspectorURL = url
         if opensInspectorWhenReady {
             opensInspectorWhenReady = false
@@ -202,9 +203,11 @@ final class ProxyService {
             }.value
             isLaunching = false
             guard isEnabled, process == nil else { return }
+            // mitmweb was opened or closed in the meantime: start the other tool instead.
+            guard tool == (isInspecting ? .mitmweb : .mitmdump) else { return launch() }
             switch located {
             case .success(let executable?): spawn(executable, as: tool)
-            case .success(nil): state = .failed("\(tool.rawValue) not found")
+            case .success(nil): scheduleRestart(reason: "\(tool.rawValue) not found")
             case .failure(let error): scheduleRestart(reason: error.localizedDescription)
             }
         }
@@ -258,6 +261,8 @@ final class ProxyService {
             inspectorURL = nil
             startedAt = .now
             state = .running
+            // Also if mitmweb never announces its address; inspectorDidStart corrects the port.
+            if tool == .mitmweb { watchInspector(port: 8081) }
             try? String(child.processIdentifier).write(to: Paths.pidFile, atomically: true, encoding: .utf8)
         } catch {
             scheduleRestart(reason: error.localizedDescription)
@@ -270,12 +275,14 @@ final class ProxyService {
         self.process = nil
         try? FileManager.default.removeItem(at: Paths.pidFile)
         guard isEnabled else { return }
+        // A run that lasted a while counts as healthy, so start backing off from scratch.
+        // Only here: failing to start at all, e.g. a full disk while unpacking, keeps
+        // backing off.
+        if Date.now.timeIntervalSince(startedAt) > 60 { failures = 0 }
         scheduleRestart(reason: "\(tool.rawValue) exited with status \(status)")
     }
 
     private func scheduleRestart(reason: String) {
-        // A run that lasted a while counts as healthy, so start backing off from scratch.
-        if Date.now.timeIntervalSince(startedAt) > 60 { failures = 0 }
         failures += 1
         let delay = min(30, 1 << min(failures, 5))
         state = .restarting("\(reason), retrying in \(delay)s")
