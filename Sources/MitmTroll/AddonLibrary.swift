@@ -76,7 +76,7 @@ struct AddonHeader: Equatable {
 }
 
 /// A GitHub repository whose files are synced into Application Support.
-struct GitHubRepo: Codable, Identifiable, Equatable {
+struct GitHubRepo: Codable, Identifiable, Equatable, Sendable {
     var owner: String
     var repo: String
     /// Branch or tag; nil means the default branch.
@@ -201,6 +201,9 @@ final class AddonLibrary {
     @ObservationIgnored private var reserved: Set<String> = []
     /// Set when the settings couldn't be read: the first scan switches every addon off.
     @ObservationIgnored private var switchAllOff = false
+    @ObservationIgnored private var watchScan: Task<Void, Never>?
+    /// Counts updates, so that a background scan that started before one is dropped.
+    @ObservationIgnored private var scanGeneration = 0
 
     static let defaultFolder = Paths.support.appending(path: "Addons")
     private static let settingsFile = Paths.support.appending(path: "addons.json")
@@ -404,33 +407,46 @@ final class AddonLibrary {
         }
     }
 
+    /// What a scan looks at; equal inputs scan the same folders.
+    private struct ScanInputs: Equatable, Sendable {
+        let builtIn: URL?
+        let folder: URL
+        let repos: [GitHubRepo]
+        /// Subfolders that hold repositories, which aren't the addon folder's own.
+        let managed: Set<String>
+    }
+
+    private var scanInputs: ScanInputs {
+        ScanInputs(builtIn: Paths.supportFile("Addons"), folder: folder, repos: settings.repos,
+                   managed: Set(settings.repos.map(\.folderName)).union(reserved))
+    }
+
     /// Where addons come from, in the order they're listed and loaded:
     /// - built-in example addons shipped with the app (Support/Addons in the source tree)
     /// - the .py files directly in the addon folder
     /// - each subfolder of the addon folder, one level deep; names starting with "_" or "."
     ///   are skipped, so they can hold helper modules
     /// - each synced repository, in its managed subfolder (see `directory(of:)`)
-    private var sources: [Source] {
-        let builtIn = Paths.supportFile("Addons").map { [Source(key: "builtin", label: "Built-in", directory: $0)] } ?? []
-        let managed = Set(settings.repos.map(\.folderName)).union(reserved)
+    private nonisolated static func sources(_ inputs: ScanInputs) -> [Source] {
+        let builtIn = inputs.builtIn.map { [Source(key: "builtin", label: "Built-in", directory: $0)] } ?? []
         let subfolders = ((try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            at: inputs.folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
             .filter { url in
                 let name = url.lastPathComponent
                 return (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-                    && !name.hasPrefix("_") && !name.hasPrefix(".") && !managed.contains(name)
+                    && !name.hasPrefix("_") && !name.hasPrefix(".") && !inputs.managed.contains(name)
             }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         return builtIn
-            + [Source(key: "folder", label: "Addon Folder", directory: folder)]
+            + [Source(key: "folder", label: "Addon Folder", directory: inputs.folder)]
             + subfolders.map { Source(key: "folder:\($0.lastPathComponent)", label: $0.lastPathComponent, directory: $0) }
-            + settings.repos.map { repo in
+            + inputs.repos.map { repo in
                 Source(key: "github:\(repo.id)", label: repo.id,
-                       directory: directory(of: repo).appending(path: repo.subdirectory))
+                       directory: inputs.folder.appending(path: repo.folderName).appending(path: repo.subdirectory))
             }
     }
 
-    private struct Source {
+    private struct Source: Sendable {
         /// Prefix of the addon IDs, which keep an addon's switch.
         let key: String
         /// Shown next to the addon's name.
@@ -438,24 +454,35 @@ final class AddonLibrary {
         let directory: URL
     }
 
-    private struct ScannedFile {
+    private struct ScannedFile: Sendable {
         let source: Source
         let url: URL
         let modified: Date
     }
 
     func rescan() {
-        update(from: scan())
+        update(from: Self.scan(scanInputs))
     }
 
+    /// Off the main thread: a folder in iCloud Drive or on a network volume can take a while
+    /// to list, and the menu would hang meanwhile.
     private func rescanIfChanged() {
-        let files = scan()
-        if Self.fingerprint(of: files) != fingerprint { update(from: files) }
+        guard watchScan == nil else { return }
+        let inputs = scanInputs
+        let generation = scanGeneration
+        watchScan = Task {
+            let files = await Task.detached { Self.scan(inputs) }.value
+            watchScan = nil
+            // Settings changed or a rescan ran meanwhile: this result may be out of date, and
+            // the next tick looks again.
+            guard inputs == scanInputs, generation == scanGeneration else { return }
+            if Self.fingerprint(of: files) != fingerprint { update(from: files) }
+        }
     }
 
-    private func scan() -> [ScannedFile] {
-        sources.flatMap { source in
-            Self.addonFiles(in: source.directory).map { url in
+    private nonisolated static func scan(_ inputs: ScanInputs) -> [ScannedFile] {
+        sources(inputs).flatMap { source in
+            addonFiles(in: source.directory).map { url in
                 let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
                 return ScannedFile(source: source, url: url, modified: modified ?? .distantPast)
             }
@@ -463,6 +490,7 @@ final class AddonLibrary {
     }
 
     private func update(from files: [ScannedFile]) {
+        scanGeneration += 1
         fingerprint = Self.fingerprint(of: files)
         let found = files.map { file in
             AddonFile(id: "\(file.source.key)/\(file.url.lastPathComponent)", url: file.url,
@@ -489,7 +517,7 @@ final class AddonLibrary {
 
     /// Top-level .py files. Names starting with "_" or "." are skipped, so a folder can hold
     /// helper modules that addons import.
-    private static func addonFiles(in directory: URL) -> [URL] {
+    private nonisolated static func addonFiles(in directory: URL) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         return names
             .filter { $0.hasSuffix(".py") && !$0.hasPrefix("_") && !$0.hasPrefix(".") }
@@ -521,7 +549,7 @@ final class AddonLibrary {
         reserved.insert(repo.folderName)
         defer { reserved.remove(repo.folderName) }
         do {
-            try await GitHub.sync(repo, into: directory, token: token())
+            try await download(repo, into: directory)
         } catch {
             // A sync that failed halfway can leave files; the folder didn't exist before.
             try? FileManager.default.removeItem(at: directory)
@@ -542,7 +570,7 @@ final class AddonLibrary {
         let directory = directory(of: repo)
         var failure: Error?
         do {
-            try await GitHub.sync(repo, into: directory, token: token())
+            try await download(repo, into: directory)
         } catch {
             failure = error
         }
@@ -603,6 +631,19 @@ final class AddonLibrary {
         hasToken = await Task.detached { GitHubToken.exists() }.value
     }
 
+    /// Syncs with the token if the keychain gives it. Public repositories don't need it, so
+    /// a keychain that refuses only matters when the sync fails.
+    private func download(_ repo: GitHubRepo, into directory: URL) async throws {
+        var token: String?
+        var tokenError: Error?
+        do { token = try await self.token() } catch { tokenError = error }
+        do {
+            try await GitHub.sync(repo, into: directory, token: token)
+        } catch {
+            throw tokenError ?? error
+        }
+    }
+
     private func token() async throws -> String? {
         await tokenSetup?.value
         let read = tokenRead ?? Task.detached { try GitHubToken.read() }
@@ -640,13 +681,12 @@ enum GitHub {
     /// addon by itself, but drops an addon for good if its file is missing even briefly, so
     /// swapping the whole folder isn't an option.
     static func sync(_ repo: GitHubRepo, into destination: URL, token: String?) async throws {
-        let archive = try await downloadTarball(repo, token: token)
         let fm = FileManager.default
         let staging = fm.temporaryDirectory.appending(path: "mitmtroll-\(UUID().uuidString)")
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
         let tarball = staging.appending(path: "repo.tar.gz")
-        try archive.write(to: tarball)
+        try await downloadTarball(repo, token: token, to: tarball)
 
         guard try Command.run("/usr/bin/tar", ["-xzf", tarball.path, "-C", staging.path]).status == 0 else {
             throw Failure(errorDescription: "Couldn't unpack the repository.")
@@ -664,21 +704,35 @@ enum GitHub {
         try mirror(root, to: destination)
     }
 
-    private static func downloadTarball(_ repo: GitHubRepo, token: String?) async throws -> Data {
+    /// Addon repositories are small; this keeps a wrong link from filling the disk.
+    private static let maxArchiveSize = 100_000_000
+
+    /// No cache: GitHub allows caching, and a sync would then get an old archive, even for a
+    /// different token. Not URLSession's default of a week for a download either.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 300
+        return URLSession(configuration: configuration)
+    }()
+
+    private static func downloadTarball(_ repo: GitHubRepo, token: String?, to destination: URL) async throws {
         guard let url = repo.tarballURL else { throw Failure(errorDescription: "Invalid repository.") }
-        // GitHub allows caching, and URLSession would then answer a sync with an old archive,
-        // even for a different token.
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (file, response) = try await session.download(for: request)
+        defer { try? FileManager.default.removeItem(at: file) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch status {
         case 200:
-            return data
+            let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+            guard size <= maxArchiveSize else {
+                throw Failure(errorDescription: "\(repo.id) is larger than 100 MB, too large for addons.")
+            }
+            try FileManager.default.moveItem(at: file, to: destination)
         case 401:
             throw Failure(errorDescription: "GitHub rejected the token.")
         case 403, 429:
