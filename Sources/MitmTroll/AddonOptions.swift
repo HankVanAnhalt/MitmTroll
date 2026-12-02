@@ -133,12 +133,12 @@ enum AddonOptionReader {
         // the event loop also keeps mitmdump from handling SIGTERM.
         let pid = process.processIdentifier
         let terminate = DispatchWorkItem { kill(pid, SIGTERM) }
-        let kill = DispatchWorkItem { Darwin.kill(pid, SIGKILL) }
+        let forceQuit = DispatchWorkItem { kill(pid, SIGKILL) }
         DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: terminate)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: kill)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: forceQuit)
         process.waitUntilExit()
         terminate.cancel()
-        kill.cancel()
+        forceQuit.cancel()
         return try Data(contentsOf: outputFile)
     }
 
