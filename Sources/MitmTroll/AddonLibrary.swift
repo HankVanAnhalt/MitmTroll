@@ -115,14 +115,21 @@ struct GitHubRepo: Codable, Identifiable, Equatable, Sendable {
     /// addon folder and the download URL, and URL decoding can turn "%2F" into a "/" inside a
     /// name, so nothing else may get through.
     var isValid: Bool {
-        Self.isSafeName(owner) && Self.isSafeName(repo) && (ref.map(Self.isSafeName) ?? true)
-            && (subdirectory.isEmpty
-                || subdirectory.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { Self.isSafeName(String($0)) })
+        guard Self.isSafeName(owner), Self.isSafeName(repo) else { return false }
+        if let ref, !Self.isSafeName(ref) { return false }
+        guard !subdirectory.isEmpty else { return true }
+        for part in subdirectory.split(separator: "/", omittingEmptySubsequences: false) {
+            if !Self.isSafeName(String(part)) { return false }
+        }
+        return true
     }
 
+    private static let allowedInNames = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
     private static func isSafeName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".."
-            && name.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)) }
+        if name.isEmpty || name == "." || name == ".." { return false }
+        return name.unicodeScalars.allSatisfy { allowedInNames.contains($0) }
     }
 
     var tarballURL: URL? {

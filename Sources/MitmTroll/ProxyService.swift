@@ -63,12 +63,13 @@ final class ProxyService {
             .filter { $0.contains("Web server listening at") }
             .compactMap { $0.firstMatch(of: #/https?://\S+/#).flatMap { URL(string: String($0.output)) } }
             // An addon can print that line too; mitmweb's own address is local.
-            .first { ["127.0.0.1", "localhost", "::1"].contains($0.host() ?? "") }
+            .first { url in Self.localHosts.contains(url.host() ?? "") }
         Task { @MainActor in
             self?.log.append(lines.map(MitmproxyOutput.redact))
             if let inspectorURL { self?.inspectorDidStart(at: inspectorURL) }
         }
     }
+    private nonisolated static let localHosts: Set<String> = ["127.0.0.1", "localhost", "::1"]
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var isLaunching = false
     @ObservationIgnored private var startedAt = Date.distantPast
