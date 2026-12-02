@@ -29,7 +29,8 @@ Docs: [Use MitmTroll away from home](docs/away-from-home.md), [FAQ](docs/faq.md)
 
 ## Install
 
-Needs the Command Line Tools and Homebrew:
+Needs macOS 14 or later on Apple silicon or Intel, the Command Line Tools and Homebrew.
+Tested on a Mac mini M1 and a MacBook Air M4 with macOS 27, and an iPhone 17 with iOS 27.
 
 ```sh
 brew tap hankvananhalt/mitmtroll https://github.com/HankVanAnhalt/MitmTroll
