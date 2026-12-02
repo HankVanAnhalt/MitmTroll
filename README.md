@@ -204,8 +204,9 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
 - **To update mitmproxy**, change version and checksums in
   [scripts/mitmproxy-archive.sh](scripts/mitmproxy-archive.sh) and the formula.
   `release.sh` refuses to release while they differ.
-- **Releases** are tags like `v0.1.0`. Release only commits that passed CI: the tag and
-  formula are public right away. Write the release notes on GitHub afterwards.
+- **Releases**: `scripts/release.sh 0.1.0` tags `v0.1.0`, points the formula at the tag and
+  pushes both. Nothing waits for CI: the next `brew upgrade` installs it, so release only
+  commits that passed CI. Write the release notes on GitHub afterwards.
 
 ### Tests
 

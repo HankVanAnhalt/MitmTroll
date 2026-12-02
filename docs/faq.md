@@ -58,10 +58,11 @@ signed software" on, both stay allowed after mitmproxy updates; otherwise allow
 Stealth mode is fine, but then the Mac doesn't answer ping.
 
 **Why not run mitmproxy on the relay server instead?**
-It would hold the certificate's private key, which all your devices trust, and everything
-decrypted. Your traffic would also leave from a data center address, which many services
-treat with suspicion. Your local network would be out of the tunnel's reach: safer if its
-key leaks, but no file or screen sharing from away.
+You can, as plain mitmproxy: MitmTroll is a Mac app. It suits you if no Mac runs at home
+all the time, and it spares the home connection. In return, the server holds the
+certificate's private key, which all your devices trust, and sees everything decrypted.
+Your traffic also leaves from a data center address, which many services treat with
+suspicion.
 
 **An update failed.**
 MitmTroll keeps running. Homebrew's output is in `$TMPDIR/mitmtroll-update.log`. If the
