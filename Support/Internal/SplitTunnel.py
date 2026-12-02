@@ -47,7 +47,11 @@ log = logging.getLogger(__name__)
 # Keep in sync with WireGuard.swift.
 NETWORK = ipaddress.IPv4Network("198.18.0.0/15")
 FIRST = int(NETWORK.network_address) + 1
-LAST = int(NETWORK.broadcast_address) - 1
+# Fewer than the network holds: with a wildcard host, every new name gets an address, and
+# all of them are saved and read again. Once they're used up, the address handed out
+# longest ago is reused, long after devices have forgotten it (see TTL).
+MAX_ADDRESSES = 16384
+LAST = FIRST + MAX_ADDRESSES - 1
 
 # Short, so that devices pick up changes to the decrypted hosts soon.
 TTL = 60
