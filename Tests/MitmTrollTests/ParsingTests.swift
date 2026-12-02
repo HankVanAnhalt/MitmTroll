@@ -119,3 +119,19 @@ struct NewRepositoryAddonTests {
         #expect(settings.disabled.isEmpty)
     }
 }
+
+struct RedactionTests {
+    @Test func hidesTheWireGuardKeyAndTheMitmwebToken() {
+        #expect(MitmproxyOutput.redact("PrivateKey = abc=") == "PrivateKey = (hidden, see the QR code in the menu)")
+        #expect(MitmproxyOutput.redact("Web server listening at http://127.0.0.1:8081/?token=secret")
+            == "Web server listening at http://127.0.0.1:8081/?token=(hidden)")
+    }
+
+    @Test func hidesQueriesAndUserInfoOfDecryptedURLs() {
+        #expect(MitmproxyOutput.redact("10.0.0.1:50000: GET https://api.example.com/v1/me?access_token=abc&x=1 HTTP/2.0")
+            == "10.0.0.1:50000: GET https://api.example.com/v1/me?(hidden) HTTP/2.0")
+        #expect(MitmproxyOutput.redact("GET https://user:pass@example.com/path") == "GET https://(hidden)@example.com/path")
+        #expect(MitmproxyOutput.redact("GET https://example.com/path#frag") == "GET https://example.com/path#frag")
+        #expect(MitmproxyOutput.redact("<< 200 OK 12b") == "<< 200 OK 12b")
+    }
+}

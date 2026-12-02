@@ -70,8 +70,16 @@ final class MitmproxyOutput: @unchecked Sendable {
             write(String(decoding: buffer[start..<newline], as: UTF8.self))
             start = buffer.index(after: newline)
         }
+        // Output without line breaks, e.g. a progress bar redrawn with "\r", would otherwise
+        // pile up and be searched again on every read.
+        if buffer.endIndex - start > Self.maxLine {
+            write(String(decoding: buffer[start...], as: UTF8.self))
+            start = buffer.endIndex
+        }
         pending[terminal] = Data(buffer[start...])
     }
+
+    private static let maxLine = 65_536
 
     /// Hides secrets that mitmproxy prints, because logs get shared, e.g. in bug reports.
     static func redact(_ line: String) -> String {
@@ -84,7 +92,12 @@ final class MitmproxyOutput: @unchecked Sendable {
         if line.contains("Web server listening at") {
             return line.replacing(#/token=[^&\s]+/#, with: "token=(hidden)")
         }
+        // Decrypted URLs, as mitmdump prints each flow: their queries and user info often
+        // hold session tokens or keys.
+        guard line.contains("://") else { return line }
         return line
+            .replacing(#/(https?|wss?)://[^\s/@]+@/#) { "\($0.output.1)://(hidden)@" }
+            .replacing(#/((?:https?|wss?)://[^\s?#]*)\?[^\s#]*/#) { "\($0.output.1)?(hidden)" }
     }
 
     private func write(_ rawLine: String) {

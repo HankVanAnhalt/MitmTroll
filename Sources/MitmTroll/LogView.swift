@@ -124,8 +124,16 @@ private struct LogTextView: NSViewRepresentable {
             let dropped = min(max(first.id - shownFirst, 0), shown.lengths.count)
             if dropped > 0 {
                 let length = shown.lengths.prefix(dropped).reduce(0, +)
+                // Without Follow, keep the lines in view where they are: scroll up by as much
+                // as the dropped lines took.
+                let height = follows ? 0 : Self.height(ofFirst: length, in: textView)
                 storage.deleteCharacters(in: NSRange(location: 0, length: length))
                 shown.lengths.removeFirst(dropped)
+                if height > 0 {
+                    let clip = scrollView.contentView
+                    clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: max(0, clip.bounds.origin.y - height)))
+                    scrollView.reflectScrolledClipView(clip)
+                }
             }
             append(lines.suffix(last.id - shownLast), to: storage, lengths: &shown.lengths)
         } else {
@@ -137,6 +145,16 @@ private struct LogTextView: NSViewRepresentable {
         shown.firstID = first.id
         shown.lastID = last.id
         if follows { textView.scrollToEndOfDocument(nil) }
+    }
+
+    /// How tall the first `length` characters are laid out: where the text after them starts.
+    private static func height(ofFirst length: Int, in textView: NSTextView) -> CGFloat {
+        guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
+              let end = content.location(content.documentRange.location, offsetBy: length),
+              let range = NSTextRange(location: content.documentRange.location, end: end)
+        else { return 0 }
+        layout.ensureLayout(for: range)
+        return layout.textLayoutFragment(for: end)?.layoutFragmentFrame.minY ?? 0
     }
 
     private func append(_ new: ArraySlice<LogStore.Line>, to storage: NSTextStorage, lengths: inout [Int]) {
