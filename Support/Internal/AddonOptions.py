@@ -3,7 +3,7 @@ Addon options — loaded by MitmTroll itself, not listed in the addons window
 ===========================================================================
 
 Sets the addon options chosen in the addons window. MitmTroll passes them as JSON, with
-the strings `--set` would take, one per list item:
+the strings `--set` would take, one per list item; none for an empty list or None:
 
     --set 'mitmtroll_addon_options={"example_tag": ["MitmTroll"], "example_hosts": ["a", "b"]}'
 
@@ -51,8 +51,10 @@ class AddonOptions:
     def apply(self, name: str) -> None:
         self.applying = True
         try:
-            # Options no addon has registered yet are set once one does.
-            ctx.options.set(*[f"{name}={value}" for value in self.values[name]], defer=True)
+            # Options no addon has registered yet are set once one does. The name alone
+            # makes a list empty, or an optional value None.
+            specs = [f"{name}={value}" for value in self.values[name]] or [name]
+            ctx.options.set(*specs, defer=True)
         except exceptions.OptionsError as error:
             log.warning(f"Couldn't set the option {name} from the addons window: {error}")
         finally:

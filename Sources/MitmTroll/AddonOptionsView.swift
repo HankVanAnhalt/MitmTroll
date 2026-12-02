@@ -64,6 +64,13 @@ struct AddonOptionsView: View {
         }
         .padding(16)
         .frame(width: 480)
+        // The options are read again when the addon changes, possibly while this is open.
+        .onChange(of: list?.options ?? []) { _, options in
+            let saved = library.settings.options ?? [:]
+            for option in options where draft.texts[option.name] == nil {
+                draft.texts[option.name] = option.text(for: saved[option.name] ?? option.default)
+            }
+        }
     }
 
     /// The values to save, or nil while one of them isn't valid.

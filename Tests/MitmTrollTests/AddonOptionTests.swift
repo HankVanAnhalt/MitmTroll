@@ -30,11 +30,13 @@ struct AddonOptionTests {
         #expect(option("int", default: ["24"]).values(from: "abc") == .failure(.init(message: "Not a whole number.")))
     }
 
-    /// `--set` can't make a list empty or an optional value None.
-    @Test func emptyIsOnlyAllowedWhereItIsTheDefault() {
-        #expect(option("sequence of str", default: ["a"]).values(from: "") == .failure(.init(message: "Can't be empty.")))
-        #expect(option("optional int", default: ["5"]).values(from: "") == .failure(.init(message: "Can't be empty.")))
+    /// mitmproxy makes a list empty and an optional value None, but needs the others.
+    @Test func emptyIsAllowedForListsAndOptionalValues() {
+        #expect(option("sequence of str", default: ["a"]).values(from: "") == .success([]))
+        #expect(option("optional int", default: ["5"]).values(from: " ") == .success([]))
+        #expect(option("sequence of str", default: ["a"]).accepts([]))
         #expect(option("int", default: ["24"]).values(from: "") == .failure(.init(message: "Can't be empty.")))
+        #expect(option("int", default: ["24"]).accepts([]) == false)
     }
 
     /// E.g. a saved value that the addon no longer offers.

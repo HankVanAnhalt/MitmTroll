@@ -48,8 +48,8 @@ struct AddonOption: Decodable, Equatable, Identifiable, Sendable {
             ? text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             : [text.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty || type == "str" }
         if values == self.default { return .success(nil) }
-        // `--set` can't make a list empty or an optional value None.
-        if values.isEmpty { return .failure(Problem(message: "Can't be empty.")) }
+        // An empty list, or None for an optional value; anything else needs a value.
+        if values.isEmpty, !canBeEmpty { return .failure(Problem(message: "Can't be empty.")) }
         guard accepts(values) else {
             let message = switch kind {
             case .int: "Not a whole number."
@@ -63,14 +63,18 @@ struct AddonOption: Decodable, Equatable, Identifiable, Sendable {
 
     /// Whether mitmproxy can take `values` for this option.
     func accepts(_ values: [String]) -> Bool {
-        switch kind {
+        if values.isEmpty { return canBeEmpty }
+        return switch kind {
         case .bool: values == ["true"] || values == ["false"]
         case .int: values.count == 1 && Int(values[0]) != nil
         case .text: values.count == 1
-        case .list: !values.isEmpty
+        case .list: true
         case .choice(let choices): values.count == 1 && choices.contains(values[0])
         }
     }
+
+    /// mitmproxy sets an option named without a value to an empty list or None.
+    private var canBeEmpty: Bool { kind == .list || type.hasPrefix("optional ") }
 }
 
 /// What reading an addon's options gave.
@@ -102,26 +106,40 @@ enum AddonOptionReader {
     }
 
     private static func run(_ mitmdump: URL, script: URL, addons: [String]) throws -> Data {
+        // A confdir of its own: on the first launch, the proxy's mitmdump creates the
+        // certificate at the same time, and two of them could leave a different one on disk
+        // than the proxy uses. Output goes to a file, as a process an addon starts could
+        // keep a pipe open after mitmdump has exited.
+        let work = FileManager.default.temporaryDirectory.appending(path: "mitmtroll-options-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let outputFile = work.appending(path: "output")
+        FileManager.default.createFile(atPath: outputFile.path, contents: nil)
+        let output = try FileHandle(forWritingTo: outputFile)
+        defer { try? output.close() }
+
         let process = Process()
         process.executableURL = mitmdump
         // No proxy server, so it doesn't compete with the running mitmdump for a port.
-        process.arguments = ["-q", "--set", "server=false", "--set", "confdir=\(Paths.confdir.path)", "-s", script.path]
+        process.arguments = ["-q", "--set", "server=false", "--set", "confdir=\(work.path)", "-s", script.path]
         var environment = ProcessInfo.processInfo.environment
         environment["MITMTROLL_LIST_OPTIONS"] = String(decoding: try JSONEncoder().encode(addons), as: UTF8.self)
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        let pipe = Pipe()
-        process.standardOutput = pipe
+        process.standardOutput = output
         try process.run()
-        // An addon that hangs while it loads would keep it from exiting.
+        // An addon that hangs while it loads would keep it from exiting, and one that blocks
+        // the event loop also keeps mitmdump from handling SIGTERM.
         let pid = process.processIdentifier
-        let timeout = DispatchWorkItem { kill(pid, SIGTERM) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: timeout)
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        let terminate = DispatchWorkItem { kill(pid, SIGTERM) }
+        let kill = DispatchWorkItem { Darwin.kill(pid, SIGKILL) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: terminate)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: kill)
         process.waitUntilExit()
-        timeout.cancel()
-        return output
+        terminate.cancel()
+        kill.cancel()
+        return try Data(contentsOf: outputFile)
     }
 
     private struct Entry: Decodable {

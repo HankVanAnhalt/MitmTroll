@@ -279,6 +279,12 @@ sleep 3
 check "options are set again when their definition changes" "$(cut -d' ' -f1-2 "$work/options/values")" "['c', 'd']"
 stop
 rm "$work/conf/config.yaml"
+"$mitmdump" --set server=false --set confdir="$work/conf" -s "$work/options/Opts.py" -s Support/Internal/AddonOptions.py \
+  --set 'mitmtroll_addon_options={"t_list": []}' >> "$work/options/apply.txt" 2>&1 &
+pid=$!
+sleep 4
+check "a list can be made empty" "$(cut -d' ' -f1 "$work/options/values")" "[]"
+stop
 if grep -q "Traceback\|Couldn't set" "$work/options/apply.txt"; then
   echo "FAIL  setting addon options logged an error:"
   cat "$work/options/apply.txt"
