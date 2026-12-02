@@ -6,6 +6,11 @@ HTTPS traffic. iOS trusts mitmproxy's certificate in all apps that don't pin the
 Other WireGuard clients work too, but Android, for example, only trusts it in apps that
 opt in.
 
+> [!CAUTION]
+> MitmTroll is early and changes a lot. Always use the latest release: fixes, including
+> security fixes, only go into new releases. Update from the menu or with
+> `brew upgrade mitmtroll`.
+
 > MitmTroll is an independent project, not affiliated with, endorsed by or supported by the
 > mitmproxy project.
 
