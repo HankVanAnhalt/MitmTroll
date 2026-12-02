@@ -100,8 +100,6 @@ struct GitHubRepo: Codable, Identifiable, Equatable {
             guard parts.count == 2 else { return nil }
         }
         guard parts.count >= 2 else { return nil }
-        // They'd point the addon folder outside the synced repository.
-        guard !parts.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         owner = parts[0]
         repo = parts[1].hasSuffix(".git") ? String(parts[1].dropLast(4)) : parts[1]
         if parts.count >= 4, parts[2] == "tree" {
@@ -110,6 +108,21 @@ struct GitHubRepo: Codable, Identifiable, Equatable {
         } else if parts.count > 2 {
             return nil
         }
+        guard isValid else { return nil }
+    }
+
+    /// Whether every name is one GitHub allows, without "." or "..". They become paths in the
+    /// addon folder and the download URL, and URL decoding can turn "%2F" into a "/" inside a
+    /// name, so nothing else may get through.
+    var isValid: Bool {
+        Self.isSafeName(owner) && Self.isSafeName(repo) && (ref.map(Self.isSafeName) ?? true)
+            && (subdirectory.isEmpty
+                || subdirectory.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { Self.isSafeName(String($0)) })
+    }
+
+    private static func isSafeName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".."
+            && name.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)) }
     }
 
     var tarballURL: URL? {
@@ -182,6 +195,12 @@ final class AddonLibrary {
     /// The enabled addons whose options were last read, with their modification dates.
     @ObservationIgnored private var optionsFingerprint: [String: Date]?
     @ObservationIgnored private var optionsRead: Task<Void, Never>?
+    /// Subfolders of repositories that aren't in `settings.repos` (yet or any more): one being
+    /// added, or one removed while its sync still runs. Kept out of the scan, so that their
+    /// files don't load as the addon folder's own, which start switched on.
+    @ObservationIgnored private var reserved: Set<String> = []
+    /// Set when the settings couldn't be read: the first scan switches every addon off.
+    @ObservationIgnored private var switchAllOff = false
 
     static let defaultFolder = Paths.support.appending(path: "Addons")
     private static let settingsFile = Paths.support.appending(path: "addons.json")
@@ -194,7 +213,22 @@ final class AddonLibrary {
         if let data = try? Data(contentsOf: Self.settingsFile) {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            settings = (try? decoder.decode(Settings.self, from: data)) ?? Settings()
+            do {
+                settings = try decoder.decode(Settings.self, from: data)
+            } catch {
+                // Without the list of repositories, their folders would load as the addon
+                // folder's own, switched on. Keep the file for a look and start with all off.
+                let kept = Self.settingsFile.appendingPathExtension("broken")
+                try? FileManager.default.removeItem(at: kept)
+                try? FileManager.default.moveItem(at: Self.settingsFile, to: kept)
+                switchAllOff = true
+                message = "Couldn't read the addon settings, so all addons are switched off. The file is kept as \(kept.lastPathComponent)."
+            }
+            let invalid = settings.repos.filter { !$0.isValid }
+            if !invalid.isEmpty {
+                settings.repos.removeAll { !$0.isValid }
+                message = "Removed repositories with invalid names: \(invalid.map(\.id).joined(separator: ", "))"
+            }
         }
         try? FileManager.default.createDirectory(at: Self.defaultFolder, withIntermediateDirectories: true)
         // Synced again into the addon folder at launch.
@@ -378,7 +412,7 @@ final class AddonLibrary {
     /// - each synced repository, in its managed subfolder (see `directory(of:)`)
     private var sources: [Source] {
         let builtIn = Paths.supportFile("Addons").map { [Source(key: "builtin", label: "Built-in", directory: $0)] } ?? []
-        let managed = Set(settings.repos.map(\.folderName))
+        let managed = Set(settings.repos.map(\.folderName)).union(reserved)
         let subfolders = ((try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
             .filter { url in
@@ -434,6 +468,11 @@ final class AddonLibrary {
             AddonFile(id: "\(file.source.key)/\(file.url.lastPathComponent)", url: file.url,
                       source: file.source.label, header: AddonHeader(fileAt: file.url), modified: file.modified)
         }
+        if switchAllOff {
+            switchAllOff = false
+            settings.disabled.formUnion(found.map(\.id))
+            save()
+        }
         let changed = found != addons
         if changed { addons = found }
         if settings.switchOffNewRepositoryAddons(among: found.map(\.id)) {
@@ -478,9 +517,14 @@ final class AddonLibrary {
             message = "The addon folder already has a folder named “\(repo.folderName)”. Rename or remove it, then add the repository again."
             return false
         }
+        let directory = directory(of: repo)
+        reserved.insert(repo.folderName)
+        defer { reserved.remove(repo.folderName) }
         do {
-            try await GitHub.sync(repo, into: directory(of: repo), token: token())
+            try await GitHub.sync(repo, into: directory, token: token())
         } catch {
+            // A sync that failed halfway can leave files; the folder didn't exist before.
+            try? FileManager.default.removeItem(at: directory)
             message = error.localizedDescription
             return false
         }
@@ -495,17 +539,28 @@ final class AddonLibrary {
         guard let repo = settings.repos.first(where: { $0.id == id }), !syncing.contains(id) else { return }
         syncing.insert(id)
         defer { syncing.remove(id) }
+        let directory = directory(of: repo)
+        var failure: Error?
         do {
-            try await GitHub.sync(repo, into: directory(of: repo), token: token())
-            errors[id] = nil
-            if let index = settings.repos.firstIndex(where: { $0.id == id }) {
-                settings.repos[index].updatedAt = .now
-                save()
-            }
-            rescan()
+            try await GitHub.sync(repo, into: directory, token: token())
         } catch {
-            errors[id] = error.localizedDescription
+            failure = error
         }
+        guard let index = settings.repos.firstIndex(where: { $0.id == id }) else {
+            // Removed while syncing, which may have put the folder back.
+            try? FileManager.default.removeItem(at: directory)
+            reserved.remove(repo.folderName)
+            rescan()
+            return
+        }
+        if let failure {
+            errors[id] = failure.localizedDescription
+            return
+        }
+        errors[id] = nil
+        settings.repos[index].updatedAt = .now
+        save()
+        rescan()
     }
 
     func syncAll() async {
@@ -519,6 +574,8 @@ final class AddonLibrary {
     func removeRepo(_ id: String) {
         if let repo = settings.repos.first(where: { $0.id == id }) {
             try? FileManager.default.removeItem(at: directory(of: repo))
+            // A running sync would put the folder back; it removes it again when it ends.
+            if syncing.contains(id) { reserved.insert(repo.folderName) }
         }
         settings.repos.removeAll { $0.id == id }
         settings.disabled = settings.disabled.filter { !$0.hasPrefix("github:\(id)/") }

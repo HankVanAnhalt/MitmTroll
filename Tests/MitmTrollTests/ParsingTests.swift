@@ -32,9 +32,22 @@ struct GitHubRepoTests {
         "https://github.com/owner/repo/tree/main/../../elsewhere",
         "https://github.com/owner/repo/tree/main/./addons",
         "owner/..",
+        // Decoded, "%2F" becomes a "/" inside a name, which would lead out of the addon folder.
+        "https://github.com/O%2FR%2Ftarball%2Fmain%3F/x%2F..%2F..%2F..%2Fvictim",
+        "https://github.com/owner/repo%2F..%2F..",
+        "https://github.com/owner/repo/tree/main%2F..%2F../addons",
+        "https://github.com/owner/repo/tree/main/addons%2F..%2F..",
+        "https://github.com/own%20er/repo",
     ])
     func rejects(_ text: String) {
         #expect(GitHubRepo(url: text) == nil)
+    }
+
+    @Test func checksReposReadFromSettings() {
+        var repo = GitHubRepo(url: "owner/repo")!
+        #expect(repo.isValid)
+        repo.owner = "../.."
+        #expect(!repo.isValid)
     }
 }
 
