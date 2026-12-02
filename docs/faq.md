@@ -48,7 +48,9 @@ it (file or screen sharing), but not those on `127.0.0.1`. They can't read your 
 devices' traffic.
 
 **Can the relay server read my traffic?**
-No, it only passes on encrypted WireGuard packets.
+No, it only passes on encrypted WireGuard packets. But it's a peer of the Mac's own
+tunnel, so whoever takes it over reaches the Mac's services through it, such as SSH or
+screen sharing. Keep those behind keys or strong passwords.
 
 **How should the Mac's firewall be set?**
 On, but without "Block all incoming connections": devices connect to `mitmdump` on UDP

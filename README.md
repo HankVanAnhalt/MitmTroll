@@ -75,8 +75,9 @@ someone else has the key: click **New Keys…** below the QR code.
 
 ### What goes through the tunnel
 
-- **All traffic:** everything. The tunnel gives the device no IPv6 address, so iOS doesn't
-  use IPv6.
+- **All traffic:** everything over IPv4. The tunnel gives the device no IPv6 address, so
+  iOS normally doesn't use IPv6; an app that connects to an IPv6 address directly may go
+  around the tunnel on a network with IPv6.
 - **Decrypted hosts:** only DNS and the hosts that enabled addons decrypt. The rest goes
   straight to the internet. Useful when the tunnel is slow, e.g. through a relay.
 
