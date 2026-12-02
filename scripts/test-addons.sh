@@ -21,8 +21,10 @@ dns_port=15353
 proxy_port=18080
 work=$(mktemp -d)
 pid=
+web_pid=
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+  [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -105,8 +107,13 @@ fetch() {
 }
 
 echo "== Split tunnel and activity"
+# A service only this Mac may reach.
+web_port=18181
+python3 -m http.server --bind 127.0.0.1 "$web_port" > /dev/null 2>&1 &
+web_pid=$!
 start --mode "dns@$dns_port" --mode "regular@$proxy_port" \
-  --set 'split_tunnel_hosts=^example\.com$' --set 'split_tunnel_hosts=^[^:]*\.example\.org$'
+  --set 'split_tunnel_hosts=^example\.com$' --set 'split_tunnel_hosts=^[^:]*\.example\.org$' \
+  --set 'split_tunnel_hosts=^localhost$'
 check "decrypted host gets a stand-in address" "$(lookup example.com A)" 198.18.0.1
 check "names are matched regardless of case" "$(lookup EXAMPLE.com A)" 198.18.0.1
 check "wildcard matches deeper subdomains" "$(lookup a.b.example.org A)" 198.18.0.2
@@ -117,18 +124,23 @@ other=$(lookup example.net A)
 check "other hosts resolve as usual" "$(echo "$other" | grep -c '^198\.18\.')" 0
 check "stand-in address leads to the real host" "$(fetch -H 'Host: example.com' http://198.18.0.1/)" 200
 check "unknown stand-in address is refused" "$(fetch http://198.18.9.9/)" 502
+local_stand_in=$(lookup localhost A)
+check "local service answers directly" "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$web_port/")" 200
+check "stand-in for a name of this Mac is refused" "$(fetch "http://$local_stand_in:$web_port/")" 502
 check "tunnel activity is recorded" "$(test -f "$work/conf/activity" && echo yes)" yes
 sleep 6
 check "stand-in addresses are saved" "$(grep -c '"a.b.example.org", "198.18.0.2"' "$work/conf/split-tunnel.json")" 1
 lookup new.example.org A > /dev/null
 stop
 check "unsaved addresses are saved on exit" "$(grep -c '"new.example.org"' "$work/conf/split-tunnel.json")" 1
+check "refusal of a name of this Mac is logged" "$(grep -c 'Refused a connection from the tunnel to localhost' "$work/mitmdump.log")" 1
+kill "$web_pid" 2>/dev/null; wait "$web_pid" 2>/dev/null || true; web_pid=
 
 echo "== Stand-in addresses survive a restart"
 start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set 'split_tunnel_hosts=^[^:]*\.example\.org$'
 check "known host keeps its address" "$(lookup a.b.example.org A)" 198.18.0.2
 check "host no longer decrypted resolves as usual" "$(lookup example.com A | grep -c '^198\.18\.')" 0
-check "next new host gets the next address" "$(lookup c.example.org A)" 198.18.0.4
+check "next new host gets the next address" "$(lookup c.example.org A)" 198.18.0.5
 stop
 
 echo "== System DNS"

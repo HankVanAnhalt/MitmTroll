@@ -112,7 +112,7 @@ class SplitTunnel:
         elif question.type in EMPTY_TYPES:
             flow.response = message.succeed([])
 
-    def server_connect(self, data: server_hooks.ServerConnectionHookData) -> None:
+    async def server_connect(self, data: server_hooks.ServerConnectionHookData) -> None:
         if not data.server.address:
             return
         host, port, *_ = data.server.address
@@ -127,7 +127,32 @@ class SplitTunnel:
             # Only happens if split-tunnel.json was lost while a device still had the address.
             data.server.error = f"Unknown split tunnel address {address}"
             return
+        # BlockLoopback.py only sees the stand-in address. A name that points at this Mac,
+        # such as localhost or one an addon's wildcard matches, would reach services meant
+        # for this Mac alone. mitmproxy looks the name up again to connect, so a DNS server
+        # that changes its answer in between isn't stopped; that needs a decrypted name it
+        # controls.
+        if this_mac := await self._points_at_this_mac(name):
+            data.server.error = f"{name} points at this Mac ({this_mac})"
+            log.warning(f"Refused a connection from the tunnel to {name}, which points at this Mac ({this_mac})")
+            return
         data.server.address = (name, port)
+
+    @staticmethod
+    async def _points_at_this_mac(name: str) -> str | None:
+        """The loopback or unspecified address `name` resolves to, if any."""
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(name, None)
+        except OSError:
+            return None  # mitmproxy reports it when it tries to connect
+        for *_, sockaddr in infos:
+            try:
+                address = ipaddress.ip_address(sockaddr[0].split("%")[0])
+            except ValueError:
+                continue
+            if address.is_loopback or address.is_unspecified:
+                return str(address)
+        return None
 
     @staticmethod
     def _is_tunnel_dns(flow: dns.DNSFlow) -> bool:
