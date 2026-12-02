@@ -25,6 +25,8 @@ final class Updater {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 
     static let log = FileManager.default.temporaryDirectory.appending(path: "mitmtroll-update.log")
+    /// Longer than any update takes, building included.
+    nonisolated static let timeout: TimeInterval = 30 * 60
     private static let repository = "HankVanAnhalt/MitmTroll"
 
     private var isHead: Bool { version.hasPrefix("HEAD-") }
@@ -160,7 +162,17 @@ final class Updater {
         state = .updating
         DispatchQueue.global().async {
             var status: Int32 = 0
-            waitpid(pid, &status, 0)
+            let deadline = Date.now.addingTimeInterval(Self.timeout)
+            while waitpid(pid, &status, WNOHANG) == 0 {
+                if Date.now > deadline {
+                    // Homebrew can wait for its lock indefinitely, e.g. behind another brew
+                    // that hangs. The script runs in a session of its own, so this stops brew too.
+                    kill(-pid, SIGTERM)
+                    waitpid(pid, &status, 0)
+                    break
+                }
+                Thread.sleep(forTimeInterval: 1)
+            }
             Task { @MainActor in self.updateDidEnd(status: status) }
         }
     }

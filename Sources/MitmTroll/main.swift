@@ -124,9 +124,10 @@ struct MenuView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { menu.size = $0 }
         // A status line makes every panel taller than measured before.
         .onChange(of: statusText) { menu.forgetSizes() }
-        // Measured only while the menu is open; each reading starts nettop once.
-        .onChange(of: menu.isVisible, initial: true) { _, visible in
-            if visible {
+        // Measured only while the menu is open and shows the rates; each reading starts
+        // nettop once.
+        .onChange(of: menu.isVisible && isInUse, initial: true) { _, shown in
+            if shown {
                 traffic.start { [proxy] in proxy.processID }
             } else {
                 traffic.stop()
@@ -279,7 +280,9 @@ struct MenuView: View {
             RoundButton(systemImage: "trash") {
                 Uninstaller.confirmAndUninstall(proxy: proxy, addons: addons)
             }
-            .help("Uninstall MitmTroll…")
+            // Homebrew's lock would stop the uninstall, and the update would start it again.
+            .disabled(updater.state == .updating)
+            .help(updater.state == .updating ? "Uninstalling waits until the update is done" : "Uninstall MitmTroll…")
         }
     }
 
@@ -615,6 +618,33 @@ final class Flag: ObservableObject {
     init(_ value: Bool = false) {
         self.value = value
     }
+}
+
+/// One MitmTroll per user. A second one would stop the first one's mitmdump: both use the
+/// same pid file, port and settings. The lock goes away with the process, also after a crash.
+enum SingleInstance {
+    nonisolated(unsafe) private static var descriptor: Int32 = -1
+
+    static func claim() -> Bool {
+        try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+        descriptor = open(Paths.support.appending(path: "MitmTroll.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        return descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0
+    }
+}
+
+if !SingleInstance.claim() {
+    // Started by launchd as a Homebrew service, nobody would see an alert; a successful exit
+    // keeps launchd from starting it again.
+    let job = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] ?? ""
+    if !(job.hasPrefix("homebrew.mxcl.") || job.hasPrefix("sh.brew.")) {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let alert = NSAlert()
+        alert.messageText = "MitmTroll is already running"
+        alert.informativeText = "Its icon is in the menu bar."
+        NSApplication.shared.activate()
+        alert.runModal()
+    }
+    exit(0)
 }
 
 MitmTroll.main()

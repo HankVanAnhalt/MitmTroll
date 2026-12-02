@@ -76,6 +76,9 @@ final class ProxyService {
     @ObservationIgnored private var restartTask: Task<Void, Never>?
     /// Previous mitmdumps shutting down. The next one waits for them, as it needs their port.
     @ObservationIgnored private var exiting: Task<Void, Never>?
+    /// Their pids, so that quitting can wait for them too: the tasks watching them end with
+    /// MitmTroll, and one that ignored SIGTERM would keep the port busy.
+    @ObservationIgnored private var exitingPIDs: Set<Int32> = []
     @ObservationIgnored private var sleepActivity: NSObjectProtocol?
 
     func start() {
@@ -296,16 +299,21 @@ final class ProxyService {
     /// mitmproxy can take a few seconds to shut down. Unless `wait`, that happens off the main
     /// thread, and the next launch waits for it.
     private func terminateChild(wait: Bool = false) {
-        guard let child = process else { return }
+        guard let child = process else {
+            if wait { waitForEarlierChildren() }
+            return
+        }
         process = nil
         child.terminate()
         let pid = child.processIdentifier
         guard !wait else {
             Self.waitForExit(of: pid)
+            waitForEarlierChildren()
             try? FileManager.default.removeItem(at: Paths.pidFile)
             return
         }
         // Watch this one right away: a late SIGKILL could hit another process that got its pid.
+        exitingPIDs.insert(pid)
         let waiting = Task.detached {
             Self.waitForExit(of: pid)
             try? FileManager.default.removeItem(at: Paths.pidFile)
@@ -314,7 +322,13 @@ final class ProxyService {
         exiting = Task {
             await previous?.value
             await waiting.value
+            exitingPIDs.remove(pid)
         }
+    }
+
+    private func waitForEarlierChildren() {
+        for pid in exitingPIDs { Self.waitForExit(of: pid) }
+        exitingPIDs.removeAll()
     }
 
     /// MitmTroll's own addons, which the addons window doesn't list. See Support/Internal.
