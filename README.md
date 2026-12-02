@@ -1,5 +1,12 @@
 # MitmTroll
 
+[![CI](https://img.shields.io/github/actions/workflow/status/HankVanAnhalt/MitmTroll/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/HankVanAnhalt/MitmTroll/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/HankVanAnhalt/MitmTroll/github-code-scanning%2Fcodeql?branch=main&label=CodeQL&style=flat-square)](https://github.com/HankVanAnhalt/MitmTroll/actions/workflows/github-code-scanning/codeql)
+[![Release](https://img.shields.io/github/v/release/HankVanAnhalt/MitmTroll?style=flat-square)](https://github.com/HankVanAnhalt/MitmTroll/releases/latest)
+[![License](https://img.shields.io/github/license/HankVanAnhalt/MitmTroll?style=flat-square)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue?style=flat-square)
+![Client: iOS and iPadOS](https://img.shields.io/badge/client-iOS%20%7C%20iPadOS-blue?style=flat-square)
+
 A macOS menu bar app that runs [mitmproxy](https://mitmproxy.org) as a WireGuard endpoint
 for iPhone and iPad, so that your own Python addons can inspect and change their apps'
 HTTPS traffic. iOS trusts mitmproxy's certificate in all apps that don't pin theirs.
