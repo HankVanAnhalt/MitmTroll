@@ -16,13 +16,19 @@ jobs:
       # with them too, not with Xcode.
       DEVELOPER_DIR: /Library/Developer/CommandLineTools
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Toolchain
         run: swift --version
 
       - name: Build
         run: swift build
+
+      # As the formula builds it: release build, with the mitmproxy archive inside.
+      - name: App bundle
+        run: |
+          scripts/bundle.sh --output "$RUNNER_TEMP/bundle"
+          tar -tzf "$RUNNER_TEMP"/bundle/MitmTroll.app/Contents/Resources/mitmproxy-*.tar.gz | grep 'mitmproxy.app/Contents/MacOS/mitmdump$' > /dev/null
 
       - name: Unit tests
         run: swift test

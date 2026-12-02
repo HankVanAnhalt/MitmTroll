@@ -66,6 +66,10 @@ certificate's private key, which all your devices trust, and sees everything dec
 Your traffic also leaves from a data center address, which many services treat with
 suspicion.
 
+**Surge, ClashX or Stash runs on the Mac too.**
+In fake-IP mode, they hand out addresses from `198.18.0.0/15`, like MitmTroll's stand-ins
+for decrypted hosts, and connections to them fail. Give them another range.
+
 **An update failed.**
 MitmTroll keeps running. Homebrew's output is in `$TMPDIR/mitmtroll-update.log`. If the
 build failed, check the Command Line Tools: `xcode-select --install`.
