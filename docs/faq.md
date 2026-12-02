@@ -73,3 +73,9 @@ for decrypted hosts, and connections to them fail. Give them another range.
 **An update failed.**
 MitmTroll keeps running. Homebrew's output is in `$TMPDIR/mitmtroll-update.log`. If the
 build failed, check the Command Line Tools: `xcode-select --install`.
+
+**Who are you even?**
+A computer scientist (M.Sc.) who seeks hands-on experience in networking. I'm building
+MitmTroll in my spare time with an AI coding assistant. I review every change and run it
+on my own devices daily, but expect rough edges: report them, or
+[fork your own version](../CONTRIBUTING.md#forks). Thanks!
