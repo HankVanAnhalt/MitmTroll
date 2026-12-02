@@ -21,6 +21,17 @@ echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "The version must 
 [ -z "$(git status --porcelain)" ] || fail "There are uncommitted changes."
 scripts/check-mitmproxy-pin.sh >/dev/null || fail "The scripts and the formula pin different mitmproxy releases. See scripts/check-mitmproxy-pin.sh."
 git fetch --quiet origin main --tags
+
+# A run that committed the formula but couldn't push it: push it now.
+if [ "$(git log -1 --format=%s)" = "formula: $version" ] &&
+   [ "$(git rev-parse HEAD~1)" = "$(git rev-parse origin/main)" ] &&
+   [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD~1)" ]; then
+  git push --quiet origin "$tag" main
+  echo "Released $tag."
+  echo "Write the release notes: https://github.com/$repo/releases/new?tag=$tag"
+  exit 0
+fi
+
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main differs from origin/main. Pull or push first."
 
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -31,9 +42,15 @@ else
 fi
 git push --quiet origin "$tag"
 
-# GitHub builds this archive on request. Its checksum stays the same for a tag.
+# GitHub builds this archive on request. Its checksum stays the same for a tag. Downloaded
+# to a file first: in a pipe, a failed or cut-off download would give the checksum of
+# whatever arrived, and every install would fail on it.
 url=https://github.com/$repo/archive/refs/tags/$tag.tar.gz
-sha256=$(curl -fsSL "$url" | shasum -a 256 | cut -d' ' -f1)
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+curl -fsSL --retry 3 -o "$archive" "$url" || fail "Couldn't download $url. Run the script again."
+tar -tzf "$archive" >/dev/null 2>&1 || fail "The download of $url isn't a complete archive. Run the script again."
+sha256=$(shasum -a 256 "$archive" | cut -d' ' -f1)
 
 # Replace the formula's own url and sha256 (two spaces deep, unlike the resources'), or add
 # them above `license` on the first release, where Homebrew expects them.
