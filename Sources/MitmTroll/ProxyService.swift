@@ -44,8 +44,8 @@ final class ProxyService {
 
     private static let blocksLocalNetworkKey = "blocksLocalNetwork"
     /// Whether devices reach only the internet through the tunnel, not the local network.
-    /// See BlockLocal.py. Kept across launches.
-    var blocksLocalNetwork = UserDefaults.standard.bool(forKey: ProxyService.blocksLocalNetworkKey) {
+    /// See BlockLocal.py. Kept across launches; on until switched off.
+    var blocksLocalNetwork = UserDefaults.standard.object(forKey: ProxyService.blocksLocalNetworkKey) as? Bool ?? true {
         didSet {
             guard blocksLocalNetwork != oldValue else { return }
             UserDefaults.standard.set(blocksLocalNetwork, forKey: Self.blocksLocalNetworkKey)

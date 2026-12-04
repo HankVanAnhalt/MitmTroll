@@ -43,9 +43,9 @@ Check for forgotten devices and On-Demand. Otherwise someone else has the key: *
 Keys…** below the QR code.
 
 **What can someone with my QR code do?**
-Use the tunnel: the internet, your local network, and the Mac's services that listen on
-it (file or screen sharing), but not those on `127.0.0.1`. **Local network** › **Blocked**
-in the settings leaves them the internet only. They can't read your own devices' traffic.
+Use the tunnel to reach the internet. With **Local network** set to **Reachable** in the
+settings, also your local network and the Mac's services that listen on it (file or
+screen sharing), but never those on `127.0.0.1`. They can't read your own devices' traffic.
 
 **With "Local network" blocked, AirPlay or the printer stops working at home.**
 With **All traffic**, connections to the local network go through the tunnel too, and are

@@ -155,5 +155,5 @@ service to run and trust.
 mitmproxy's WireGuard mode gives each TCP connection a fixed 64 KB buffer (mitmproxy 12),
 so a connection gets at most 64 KB per round trip: about 10 Mbit/s at 50 ms, 5 Mbit/s at
 100 ms. A relay lengthens round trips, and everything goes through the home connection's
-upload. Use **Decrypted hosts**, so that only DNS and decrypted hosts take this path
-([What goes through the tunnel](../README.md#what-goes-through-the-tunnel)).
+upload. Keep **Decrypted hosts**, the default, so that only DNS and decrypted hosts take
+this path ([What goes through the tunnel](../README.md#what-goes-through-the-tunnel)).

@@ -414,7 +414,8 @@ final class ConnectModel: ObservableObject {
     @Published private(set) var problem: String?
 
     init() {
-        splitTunnel = UserDefaults.standard.bool(forKey: Self.splitTunnelKey)
+        // Decrypted hosts until changed: faster, and the rest of the traffic stays as it is.
+        splitTunnel = UserDefaults.standard.object(forKey: Self.splitTunnelKey) as? Bool ?? true
         endpoint = UserDefaults.standard.string(forKey: Self.endpointKey) ?? ""
     }
 

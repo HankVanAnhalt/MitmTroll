@@ -75,14 +75,28 @@ forwarded or relayed public address instead, see
 
 All devices share one tunnel configuration, so only one can be connected at a time.
 
+### Recommended settings
+
+The defaults suit most people:
+
+- **Tunnel: Decrypted hosts.** Only what your addons need goes through the Mac; everything
+  else stays as fast as without MitmTroll.
+- **Local network: Blocked**, in the settings. Devices in the tunnel reach the internet
+  only. With Decrypted hosts, your printer, TV and NAS keep working anyway.
+- **Endpoint: empty** at home. For use on the go, see
+  [Use MitmTroll away from home](docs/away-from-home.md).
+- **Block QUIC: on.**
+- **Update** when the gear in the menu shows a red dot.
+- Lost a device, or shown the QR code to someone? **New Keys…** below the QR code.
+
 ### Keep the QR code private
 
 It holds the tunnel's private key. Whoever has it can use the tunnel and reach what the
 Mac reaches: the internet, the local network, and the Mac's services that listen on it.
-Connections to the Mac's loopback addresses (`127.0.0.1`) are refused. With **Local
-network** set to **Blocked** in the settings, so are private, link-local and multicast
-addresses: devices reach the internet only, as in a guest network. MitmTroll only shows
-the QR code on request.
+Connections to the Mac's loopback addresses (`127.0.0.1`) are refused. Unless **Local
+network** is set to **Reachable** in the settings, so are private, link-local and
+multicast addresses: devices reach the internet only, as in a guest network. MitmTroll
+only shows the QR code on request.
 
 The status line in the menu shows when a device last used the tunnel, and the menu bar
 icon changes while one does. If that happens while all your devices have the tunnel off,
@@ -90,11 +104,11 @@ someone else has the key: click **New Keys…** below the QR code.
 
 ### What goes through the tunnel
 
-- **All traffic:** everything over IPv4. The tunnel gives the device no IPv6 address, so
-  iOS normally doesn't use IPv6; an app that connects to an IPv6 address directly may go
-  around the tunnel on a network with IPv6.
-- **Decrypted hosts:** only DNS and the hosts that enabled addons decrypt. The rest goes
-  straight to the internet. Useful when the tunnel is slow, e.g. through a relay.
+- **Decrypted hosts** (the default): only DNS and the hosts that enabled addons decrypt.
+  The rest goes straight to the internet.
+- **All traffic:** everything over IPv4, e.g. so that addons see every connection. The
+  tunnel gives the device no IPv6 address, so iOS normally doesn't use IPv6; an app that
+  connects to an IPv6 address directly may go around the tunnel on a network with IPv6.
 
 For decrypted hosts, MitmTroll answers DNS with stand-in addresses from `198.18.0.0/15`,
 connects them to the real host, and answers their AAAA and HTTPS records with nothing.
