@@ -60,6 +60,25 @@ activity.mode_specs = stand_in
 if os.environ.get("TEST_BLOCK_LOOPBACK"):
     block_loopback.mode_specs = stand_in
 
+# A DNS server that changes its answer: rebind.test first points at this Mac's network
+# address, where nothing listens on the test port, then at 127.0.0.1.
+import socket
+_getaddrinfo = socket.getaddrinfo
+_rebind_lookups = 0
+def _rebinding_getaddrinfo(host, *args, **kwargs):
+    global _rebind_lookups
+    if host == "rebind.test":
+        _rebind_lookups += 1
+        if _rebind_lookups == 1:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("192.0.2.1", 9))  # sends nothing, only picks the outgoing address
+            host = probe.getsockname()[0]
+            probe.close()
+        else:
+            host = "127.0.0.1"
+    return _getaddrinfo(host, *args, **kwargs)
+socket.getaddrinfo = _rebinding_getaddrinfo
+
 addons = [activity.addons[0], block_loopback.addons[0], split_tunnel.addons[0], system_dns.addons[0]]
 EOF
 
@@ -113,7 +132,7 @@ python3 -m http.server --bind 127.0.0.1 "$web_port" > /dev/null 2>&1 &
 web_pid=$!
 start --mode "dns@$dns_port" --mode "regular@$proxy_port" \
   --set 'split_tunnel_hosts=^example\.com$' --set 'split_tunnel_hosts=^[^:]*\.example\.org$' \
-  --set 'split_tunnel_hosts=^localhost$'
+  --set 'split_tunnel_hosts=^localhost$' --set 'split_tunnel_hosts=^rebind\.test$'
 check "decrypted host gets a stand-in address" "$(lookup example.com A)" 198.18.0.1
 check "names are matched regardless of case" "$(lookup EXAMPLE.com A)" 198.18.0.1
 check "wildcard matches deeper subdomains" "$(lookup a.b.example.org A)" 198.18.0.2
@@ -123,10 +142,15 @@ check "decrypted host has no SVCB record" "$(answer example.com TYPE64)" "NOERRO
 other=$(lookup example.net A)
 check "other hosts resolve as usual" "$(echo "$other" | grep -c '^198\.18\.')" 0
 check "stand-in address leads to the real host" "$(fetch -H 'Host: example.com' http://198.18.0.1/)" 200
+# mitmproxy checks the real server's certificate, which only fits if it gets the name as SNI.
+check "stand-in address leads to the real host over HTTPS" "$(fetch -k --connect-to example.com:443:198.18.0.1:443 https://example.com/)" 200
+check "the real host gets its name as SNI when the device sends none" "$(fetch -k -H 'Host: example.com' https://198.18.0.1/)" 200
 check "unknown stand-in address is refused" "$(fetch http://198.18.9.9/)" 502
 local_stand_in=$(lookup localhost A)
 check "local service answers directly" "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$web_port/")" 200
 check "stand-in for a name of this Mac is refused" "$(fetch "http://$local_stand_in:$web_port/")" 502
+rebind_stand_in=$(lookup rebind.test A)
+check "a name that points at this Mac after the check is refused" "$(fetch "http://$rebind_stand_in:$web_port/")" 502
 check "tunnel activity is recorded" "$(test -f "$work/conf/activity" && echo yes)" yes
 sleep 6
 check "stand-in addresses are saved" "$(grep -c '"a.b.example.org", "198.18.0.2"' "$work/conf/split-tunnel.json")" 1
@@ -140,7 +164,7 @@ echo "== Stand-in addresses survive a restart"
 start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set 'split_tunnel_hosts=^[^:]*\.example\.org$'
 check "known host keeps its address" "$(lookup a.b.example.org A)" 198.18.0.2
 check "host no longer decrypted resolves as usual" "$(lookup example.com A | grep -c '^198\.18\.')" 0
-check "next new host gets the next address" "$(lookup c.example.org A)" 198.18.0.5
+check "next new host gets the next address" "$(lookup c.example.org A)" 198.18.0.6
 stop
 
 echo "== System DNS"

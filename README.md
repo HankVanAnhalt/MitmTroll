@@ -149,8 +149,9 @@ and DNS lookups but decrypts nothing itself.
 | `next_layer(nextlayer)` | a connection starts, before decryption | block or route whole connections |
 | `load(loader)`, `running()` | the addon is loaded, the proxy is up | set up state and options |
 
-HTTP hooks only run for decrypted hosts. Hooks can be functions or methods of a class in
-`addons = [...]`. See mitmproxy's
+HTTP hooks only run for decrypted hosts. Match hosts with `flow.request.pretty_host`: in
+the tunnel, `flow.request.host` is the server's IP address. Hooks can be functions or
+methods of a class in `addons = [...]`. See mitmproxy's
 [event hooks](https://docs.mitmproxy.org/stable/api/events.html).
 
 ### Where addons come from

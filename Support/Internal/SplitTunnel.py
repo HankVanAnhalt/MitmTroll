@@ -12,8 +12,8 @@ How it works
 Devices send all DNS lookups to mitmproxy (10.0.0.53), whatever AllowedIPs says. For a host
 that MitmTroll decrypts, this addon answers with a stand-in address from 198.18.0.0/15
 instead of the real one, so the device sends that host's traffic through the tunnel. When
-such a connection reaches mitmproxy, the addon replaces the stand-in address with the host
-name, and mitmproxy connects to the real server.
+such a connection reaches mitmproxy, the addon looks up the host name and replaces the
+stand-in address with the real one, and mitmproxy connects to the real server.
 
 So that no traffic to these hosts slips past the tunnel, the addon answers their IPv6 (AAAA)
 and HTTPS/SVCB lookups with no records: HTTPS records can carry the server's real addresses.
@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import re
+import socket
 from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
@@ -131,32 +132,34 @@ class SplitTunnel:
             # Only happens if split-tunnel.json was lost while a device still had the address.
             data.server.error = f"Unknown split tunnel address {address}"
             return
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(name, port, type=socket.SOCK_STREAM)
+        except OSError as e:
+            data.server.error = f"Cannot look up {name}: {e}"
+            return
+        addresses = [sockaddr[0] for *_, sockaddr in infos]
         # BlockLoopback.py only sees the stand-in address. A name that points at this Mac,
         # such as localhost or one an addon's wildcard matches, would reach services meant
-        # for this Mac alone. mitmproxy looks the name up again to connect, so a DNS server
-        # that changes its answer in between isn't stopped; that needs a decrypted name it
-        # controls.
-        if this_mac := await self._points_at_this_mac(name):
+        # for this Mac alone.
+        if this_mac := next((a for a in addresses if self._is_this_mac(a)), None):
             data.server.error = f"{name} points at this Mac ({this_mac})"
             log.warning(f"Refused a connection from the tunnel to {name}, which points at this Mac ({this_mac})")
             return
-        data.server.address = (name, port)
+        # Connect to the address checked here, not to the name: mitmproxy would look it up
+        # again, and a DNS server that changes its answer in between could point it at this
+        # Mac. As for connections without stand-in addresses, addons find the name in
+        # flow.request.pretty_host. The server still gets it as SNI.
+        data.server.address = (addresses[0], port)
+        data.server.sni = name
 
     @staticmethod
-    async def _points_at_this_mac(name: str) -> str | None:
-        """The loopback or unspecified address `name` resolves to, if any."""
+    def _is_this_mac(host: str) -> bool:
+        """Whether `host` is a loopback or unspecified address."""
         try:
-            infos = await asyncio.get_running_loop().getaddrinfo(name, None)
-        except OSError:
-            return None  # mitmproxy reports it when it tries to connect
-        for *_, sockaddr in infos:
-            try:
-                address = ipaddress.ip_address(sockaddr[0].split("%")[0])
-            except ValueError:
-                continue
-            if address.is_loopback or address.is_unspecified:
-                return str(address)
-        return None
+            address = ipaddress.ip_address(host.split("%")[0])
+        except ValueError:
+            return False
+        return address.is_loopback or address.is_unspecified
 
     @staticmethod
     def _is_tunnel_dns(flow: dns.DNSFlow) -> bool:
