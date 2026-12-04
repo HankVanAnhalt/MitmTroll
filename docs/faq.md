@@ -45,8 +45,7 @@ Keys…** below the QR code.
 **What can someone with my QR code do?**
 Use the tunnel: the internet, your local network, and the Mac's services that listen on
 it (file or screen sharing), but not those on `127.0.0.1`. **Local network** › **Blocked**
-below the QR code leaves them the internet only. They can't read your own devices'
-traffic.
+in the settings leaves them the internet only. They can't read your own devices' traffic.
 
 **Can the relay server read my traffic?**
 No, it only passes on encrypted WireGuard packets. But it's a peer of the Mac's own

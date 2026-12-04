@@ -47,7 +47,7 @@ struct MitmTroll: App {
 
     var body: some Scene {
         MenuBarExtra("MitmTroll", systemImage: menuBarSymbol) {
-            MenuView(proxy: delegate.proxy, addons: delegate.addons, activity: delegate.activity,
+            MenuView(proxy: delegate.proxy, activity: delegate.activity,
                      traffic: delegate.traffic, updater: delegate.updater)
         }
         .menuBarExtraStyle(.window)
@@ -61,6 +61,11 @@ struct MitmTroll: App {
             LogView(log: delegate.proxy.log)
         }
         .defaultSize(width: 760, height: 420)
+
+        Window("Settings", id: SettingsView.windowID) {
+            SettingsView(proxy: delegate.proxy, addons: delegate.addons, updater: delegate.updater)
+        }
+        .windowResizability(.contentSize)
     }
 
     /// Shows at a glance whether a device is using the tunnel, also when that's unexpected.
@@ -72,7 +77,6 @@ struct MitmTroll: App {
 
 struct MenuView: View {
     let proxy: ProxyService
-    let addons: AddonLibrary
     let activity: TunnelActivity
     let traffic: TunnelTraffic
     let updater: Updater
@@ -89,23 +93,30 @@ struct MenuView: View {
 
             // Each icon has room for its round highlight above it, which reads as part of the
             // gap; pulled up by that much, the status line sits midway between title and icons.
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
                     proxy.isEnabled ? proxy.stop() : proxy.start()
                 }
+                .help(proxy.isEnabled ? "Pause the proxy" : "Start the proxy")
                 RoundButton(systemImage: "qrcode", isActive: menu.panel == .connect) { menu.toggle(.connect) }
+                    .help("Connect a device")
                 RoundButton(systemImage: "puzzlepiece.extension") { show(AddonsView.windowID) }
-                // The update button is in the tools, so point out an update here too.
-                RoundButton(systemImage: "ellipsis", isActive: menu.panel == .tools,
-                            hasBadge: updater.available != nil && menu.panel != .tools) { menu.toggle(.tools) }
-                RoundButton(systemImage: "power") { NSApplication.shared.terminate(nil) }
+                    .help("Addons")
+                // No running indicator: MitmTroll switches back to mitmdump by itself.
+                RoundButton(systemImage: "rectangle.and.text.magnifyingglass") { proxy.openInspector() }
+                    .help("mitmweb")
+                RoundButton(systemImage: "text.alignleft") { show(LogView.windowID) }
+                    .help("Live Log")
+                // Updating is in the settings, so point out an update here.
+                RoundButton(systemImage: "gearshape", hasBadge: updater.available != nil && updater.state == .idle) {
+                    show(SettingsView.windowID)
+                }
+                .help(updater.available.map { "Settings: update to \($0) available" } ?? "Settings")
             }
             .padding(.top, -6)
 
-            switch menu.panel {
-            case .connect: ConnectView(proxy: proxy, activity: activity).transition(Self.panelTransition)
-            case .tools: tools.transition(Self.panelTransition)
-            case nil: EmptyView()
+            if menu.panel == .connect {
+                ConnectView(proxy: proxy, activity: activity).transition(Self.panelTransition)
             }
         }
         // Hides a panel while it slides in from below.
@@ -256,36 +267,6 @@ struct MenuView: View {
         return (.secondary.opacity(0.4), "Last used \(lastSeen.relativeDescription)")
     }
 
-    /// Tools for a closer look, kept in a panel so the menu stays compact.
-    private var tools: some View {
-        HStack(spacing: 16) {
-            // No running indicator: MitmTroll switches back to mitmdump by itself.
-            RoundButton(systemImage: "rectangle.and.text.magnifyingglass") { proxy.openInspector() }
-                .help("mitmweb")
-            RoundButton(systemImage: "text.alignleft") { show(LogView.windowID) }
-                .help("Live Log")
-            RoundButton(systemImage: "chevron.left.forwardslash.chevron.right") {
-                NSWorkspace.shared.open(Uninstaller.repositoryURL)
-            }
-            .help("MitmTroll on GitHub")
-            // Development builds aren't installed with Homebrew and can't update themselves.
-            if updater.homebrew != nil {
-                RoundButton(systemImage: updater.state == .idle ? "arrow.down.circle" : "hourglass",
-                            hasBadge: updater.available != nil && updater.state == .idle) {
-                    Task { await updater.checkForUpdate() }
-                }
-                .help(updater.state == .updating ? "Updating…"
-                    : updater.available.map { "Update to \($0)…" } ?? "Check for updates…")
-            }
-            RoundButton(systemImage: "trash") {
-                Uninstaller.confirmAndUninstall(proxy: proxy, addons: addons)
-            }
-            // Homebrew's lock would stop the uninstall, and the update would start it again.
-            .disabled(updater.state == .updating)
-            .help(updater.state == .updating ? "Uninstalling waits until the update is done" : "Uninstall MitmTroll…")
-        }
-    }
-
     private func show(_ windowID: String) {
         openWindow(id: windowID)
         // A menu bar app isn't active by default, so the window would open behind others.
@@ -321,25 +302,7 @@ struct ConnectView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .help("Which traffic the device sends through the tunnel")
-            }
-            // Both texts take up room, so that switching doesn't change the menu's height.
-            ZStack(alignment: .top) {
-                caption("Only DNS lookups and decrypted hosts go through the tunnel. Everything else goes straight to the internet.")
-                    .opacity(model.splitTunnel ? 1 : 0)
-                caption("All of the device's traffic goes through the tunnel.")
-                    .opacity(model.splitTunnel ? 0 : 1)
-            }
-
-            labeled("Local network") {
-                Picker("Local network", selection: Binding(
-                    get: { proxy.blocksLocalNetwork }, set: { proxy.blocksLocalNetwork = $0 })) {
-                    Text("Reachable").tag(false)
-                    Text("Blocked").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .help("Whether devices in the tunnel reach the router, a NAS and this Mac's services, or only the internet. Restarts mitmproxy; the QR code stays the same.")
+                .help("Which traffic the device sends through the tunnel. All traffic: everything. Decrypted hosts: only DNS lookups and decrypted hosts; everything else goes straight to the internet.")
             }
 
             labeled("Endpoint (leave empty for this Mac)") {
@@ -354,7 +317,8 @@ struct ConnectView: View {
             // hides, e.g. on the first key typed into the endpoint.
             qrCodeArea
                 .frame(width: 220, height: 220)
-            caption("Scan with the WireGuard app. The first time, also open mitm.it on the iPhone, install the profile and enable full trust under Settings › General › About › Certificate Trust Settings.")
+            caption("Scan with the WireGuard app. The first time, also open mitm.it and trust its certificate.")
+                .help("On the device, open mitm.it in Safari and install the profile. Enable it under Settings › General › VPN & Device Management, then turn on full trust under Settings › General › About › Certificate Trust Settings.")
             Button("New Keys…", action: confirmNewKeys)
                 .buttonStyle(.link)
                 .font(.caption)
@@ -483,7 +447,6 @@ final class ConnectModel: ObservableObject {
 /// Which panel the menu shows below its buttons. Only one at a time, to keep it compact.
 enum MenuPanel {
     case connect
-    case tools
 }
 
 /// State of MenuView, standing in for @State (see the note at the top).

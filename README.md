@@ -36,7 +36,7 @@ opt in.
 - **Runs unattended**, e.g. on a Mac mini: restarts mitmproxy after crashes, starts at
   login, keeps the Mac awake.
 - **Homebrew install from source**, no Xcode or Developer ID. Updates and a complete
-  uninstall from the menu.
+  uninstall from the settings.
 
 Docs: [Use MitmTroll away from home](docs/away-from-home.md), [FAQ](docs/faq.md).
 
@@ -52,7 +52,7 @@ brew install mitmtroll
 brew services start mitmtroll
 ```
 
-Update with the arrow behind `…` in the menu, or
+Update in the settings (the gear in the menu), or
 `brew upgrade mitmtroll && brew services restart mitmtroll`. Install with `--HEAD` to
 follow `main`. Updates keep keys, certificate and settings.
 
@@ -80,9 +80,9 @@ All devices share one tunnel configuration, so only one can be connected at a ti
 It holds the tunnel's private key. Whoever has it can use the tunnel and reach what the
 Mac reaches: the internet, the local network, and the Mac's services that listen on it.
 Connections to the Mac's loopback addresses (`127.0.0.1`) are refused. With **Local
-network** set to **Blocked**, so are private, link-local and multicast addresses: devices
-reach the internet only, as in a guest network. MitmTroll only shows the QR code on
-request.
+network** set to **Blocked** in the settings, so are private, link-local and multicast
+addresses: devices reach the internet only, as in a guest network. MitmTroll only shows
+the QR code on request.
 
 The status line in the menu shows when a device last used the tunnel, and the menu bar
 icon changes while one does. If that happens while all your devices have the tunnel off,
@@ -174,16 +174,18 @@ use the standard library and mitmproxy, and what they log shows up in the live l
 
 ## Tools
 
-The `…` button in the menu opens:
+Next to the addons, the menu opens:
 
 - **mitmweb** on `127.0.0.1:8081` with a token. Switches back to mitmdump once no tab has
   had it open for five minutes.
 - **Live Log**, without the WireGuard private key and mitmweb's token.
-- **Update**, for Homebrew installs: checks GitHub, has Homebrew build the new version and
-  restarts MitmTroll. A red dot shows an update from the daily check, which tells GitHub
-  your IP address. Output in `$TMPDIR/mitmtroll-update.log`.
-- **Uninstall**, which removes everything except a custom addon folder. Remove the tunnel
-  and certificate on your devices yourself.
+- **Settings** (the gear), for what the proxy allows, e.g. whether devices reach the local
+  network. Unlike the settings next to the QR code, they need no new scan. Also:
+  - **Update**, for Homebrew installs: checks GitHub, has Homebrew build the new version
+    and restarts MitmTroll. A red dot on the gear shows an update from the daily check,
+    which tells GitHub your IP address. Output in `$TMPDIR/mitmtroll-update.log`.
+  - **Quit**, and **Uninstall**, which removes everything except a custom addon folder.
+    Remove the tunnel and certificate on your devices yourself.
 
 ## Files
 
