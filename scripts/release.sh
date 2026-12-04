@@ -18,6 +18,7 @@ formula=Formula/mitmtroll.rb
 fail() { echo "$*" >&2; exit 1; }
 
 echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "The version must look like 1.2.3."
+command -v jq > /dev/null || fail "Needs jq, which comes with macOS 15 and later, to read the CI result."
 [ "$(git branch --show-current)" = main ] || fail "Not on main."
 [ -z "$(git status --porcelain)" ] || fail "There are uncommitted changes."
 scripts/check-mitmproxy-pin.sh >/dev/null || fail "The scripts and the formula pin different mitmproxy releases. See scripts/check-mitmproxy-pin.sh."
@@ -36,8 +37,11 @@ fi
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main differs from origin/main. Pull or push first."
 
 # The next `brew upgrade` installs the tag right away, so only release a commit that passed CI.
-ci=$(curl -fsS "https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?head_sha=$(git rev-parse HEAD)&per_page=1" |
-  jq -r '.workflow_runs[0] // empty | "\(.status) \(.conclusion)"') || fail "Couldn't ask GitHub for the CI result. Run the script again."
+# Not in a pipe: there, a failed download would look like a commit without a CI run.
+runs=$(curl -fsS "https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?head_sha=$(git rev-parse HEAD)&per_page=1") ||
+  fail "Couldn't ask GitHub for the CI result. Run the script again."
+ci=$(printf '%s' "$runs" | jq -r '.workflow_runs[0] // empty | "\(.status) \(.conclusion)"') ||
+  fail "Couldn't read GitHub's answer about CI."
 [ "$ci" = "completed success" ] || fail "CI hasn't passed on this commit (${ci:-no run}): https://github.com/$repo/actions"
 
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
