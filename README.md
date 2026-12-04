@@ -220,8 +220,8 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
   [scripts/mitmproxy-archive.sh](scripts/mitmproxy-archive.sh) and the formula.
   `release.sh` refuses to release while they differ.
 - **Releases**: `scripts/release.sh 0.1.0` tags `v0.1.0`, points the formula at the tag and
-  pushes both. Nothing waits for CI: the next `brew upgrade` installs it, so release only
-  commits that passed CI. Write the release notes on GitHub afterwards.
+  pushes both. The next `brew upgrade` installs it, so the script refuses commits that
+  haven't passed CI. Write the release notes on GitHub afterwards.
 
 ### Tests
 
@@ -231,8 +231,9 @@ scripts/test-addons.sh         # MitmTroll's own addons against mitmdump; needs 
 scripts/check-mitmproxy-pin.sh # scripts and formula pin the same mitmproxy
 ```
 
-CI runs all three on every push to `main`. Use `unit-tests.sh` rather than `swift test`:
-with Swift's shared module cache, the Command Line Tools can miss Swift Testing's macros.
+CI runs the same checks on every push to `main`, with plain `swift test` on its fresh
+runner. Locally, use `unit-tests.sh` rather than `swift test`: with Swift's shared module
+cache, the Command Line Tools can miss Swift Testing's macros.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
@@ -240,6 +241,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for issues and pull requests.
 
 - **Raspberry Pi as host:** a headless Linux service with a small web interface for the QR
   code, addons and log.
+- **Several devices at once:** one WireGuard mode per device, each on its own port with its
+  own keys, so each device gets its own QR code and **New Keys…**. Needs a port forward or
+  relay rule per device.
 
 ## Use responsibly
 

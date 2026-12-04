@@ -1,5 +1,6 @@
 #!/bin/sh
 # Releases a version: tags main, pushes the tag and points the Homebrew formula at it.
+# Only a commit that passed CI can be released.
 #
 #   scripts/release.sh 0.1.0
 #
@@ -33,6 +34,11 @@ if [ "$(git log -1 --format=%s)" = "formula: $version" ] &&
 fi
 
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main differs from origin/main. Pull or push first."
+
+# The next `brew upgrade` installs the tag right away, so only release a commit that passed CI.
+ci=$(curl -fsS "https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?head_sha=$(git rev-parse HEAD)&per_page=1" |
+  jq -r '.workflow_runs[0] // empty | "\(.status) \(.conclusion)"') || fail "Couldn't ask GitHub for the CI result. Run the script again."
+[ "$ci" = "completed success" ] || fail "CI hasn't passed on this commit (${ci:-no run}): https://github.com/$repo/actions"
 
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
   # Only a tag on the current commit can be a release this script started and didn't finish.
