@@ -137,7 +137,9 @@ class SplitTunnel:
         except OSError as e:
             data.server.error = f"Cannot look up {name}: {e}"
             return
-        addresses = [sockaddr[0] for *_, sockaddr in infos]
+        # IPv4 first: devices reach these hosts over IPv4 in the tunnel, which has no IPv6,
+        # and a Mac with an IPv6 address but no working IPv6 would fail on an IPv6 one.
+        addresses = sorted((sockaddr[0] for *_, sockaddr in infos), key=lambda a: ":" in a)
         # BlockLocal.py only sees the stand-in address. A name that points at this Mac, such
         # as localhost or one an addon's wildcard matches, would reach services meant for
         # this Mac alone; one that points at the local network, a network it may block.

@@ -3,7 +3,7 @@ Block local — loaded by MitmTroll itself, not listed in the addons window
 =========================================================================
 
 Refuses connections from the tunnel to this Mac's loopback addresses (127.0.0.0/8, ::1),
-and to 0.0.0.0 and ::, which reach the same services. Services that listen there, such as
+and to 0.0.0.0/8 and ::, which reach the same services. Services that listen there, such as
 mitmweb or a development server, are meant to be reachable from this Mac only. mitmproxy
 connects wherever a device asks, so without this, anyone with the tunnel's key could reach
 them.
@@ -42,6 +42,10 @@ LOCAL_NETWORKS = [
         "fe80::/10",
     )
 ]
+
+# "This network": 0.0.0.0 reaches this Mac's own services, and the rest of it is no
+# destination anywhere.
+THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 
 # mitmproxy's DNS server in the tunnel, which isn't on the local network.
 # Keep in sync with WireGuard.swift.
@@ -86,7 +90,7 @@ class BlockLocal:
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
             address = address.ipv4_mapped
         # 0.0.0.0 and :: reach this Mac's own services too.
-        if address.is_loopback or address.is_unspecified:
+        if address.is_loopback or address.is_unspecified or address in THIS_NETWORK:
             return "this Mac"
         if ctx.options.block_local_network and (
             address.is_multicast or any(address in network for network in LOCAL_NETWORKS)

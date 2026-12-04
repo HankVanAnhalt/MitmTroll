@@ -43,6 +43,8 @@ def _addon(name):
 
 split_tunnel = _addon("SplitTunnel")
 split_tunnel.SplitTunnel._is_tunnel_dns = staticmethod(lambda flow: True)
+if os.environ.get("TEST_SPLIT_TUNNEL_SIZE"):
+    split_tunnel.LAST = split_tunnel.FIRST + int(os.environ["TEST_SPLIT_TUNNEL_SIZE"]) - 1
 system_dns = _addon("SystemDNS")
 system_dns.SystemDNS._is_tunnel_dns = staticmethod(lambda flow: True)
 if os.environ.get("TEST_RESOLV_CONF"):
@@ -62,7 +64,8 @@ if os.environ.get("TEST_BLOCK_LOCAL"):
 
 # A DNS server that changes its answer: rebind.test first points at this Mac's network
 # address, where nothing listens on the test port, then at 127.0.0.1. lan.test is on the
-# local network.
+# local network. dual.test has an IPv6 address that leads nowhere first, then
+# example.com's IPv4 addresses, as on a Mac with an IPv6 address but no working IPv6.
 import socket
 _getaddrinfo = socket.getaddrinfo
 _rebind_lookups = 0
@@ -79,6 +82,10 @@ def _rebinding_getaddrinfo(host, *args, **kwargs):
             host = "127.0.0.1"
     elif host == "lan.test":
         host = "192.168.0.1"
+    elif host == "dual.test":
+        port = args[0] if args else kwargs.get("port")
+        nowhere = (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("2001:db8::1", port, 0, 0))
+        return [nowhere] + _getaddrinfo("example.com", port, socket.AF_INET, socket.SOCK_STREAM)
     return _getaddrinfo(host, *args, **kwargs)
 socket.getaddrinfo = _rebinding_getaddrinfo
 
@@ -170,6 +177,33 @@ check "host no longer decrypted resolves as usual" "$(lookup example.com A | gre
 check "next new host gets the next address" "$(lookup c.example.org A)" 198.18.0.6
 stop
 
+echo "== Split tunnel prefers IPv4"
+start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set 'split_tunnel_hosts=^dual\.test$'
+check "a host whose IPv6 address leads nowhere is reached over IPv4" "$(fetch -H 'Host: example.com' "http://$(lookup dual.test A)/")" 200
+stop
+
+echo "== Split tunnel reuses the oldest address"
+rm -f "$work/conf/split-tunnel.json"
+TEST_SPLIT_TUNNEL_SIZE=3 start --mode "dns@$dns_port" --mode "regular@$proxy_port" \
+  --set 'split_tunnel_hosts=^[^:]*\.example\.org$'
+lookup a.example.org A > /dev/null
+lookup b.example.org A > /dev/null
+lookup c.example.org A > /dev/null
+check "once all are taken, a new host gets the oldest address" "$(lookup d.example.org A)" 198.18.0.1
+check "a host looked up again keeps its address" "$(lookup b.example.org A)" 198.18.0.2
+check "the next new host gets the address looked up longest ago" "$(lookup e.example.org A)" 198.18.0.3
+stop
+unset TEST_SPLIT_TUNNEL_SIZE
+check "the move is logged" "$(grep -c 'Split tunnel address 198.18.0.1 moves from a.example.org to d.example.org' "$work/mitmdump.log")" 1
+
+echo "== Damaged split-tunnel.json"
+printf 'not json' > "$work/conf/split-tunnel.json"
+start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set 'split_tunnel_hosts=^example\.com$'
+check "a damaged file is ignored and addresses start over" "$(lookup example.com A)" 198.18.0.1
+stop
+check "the damaged file is logged" "$(grep -c 'Ignoring .*split-tunnel.json' "$work/mitmdump.log")" 1
+check "the next save replaces it" "$(grep -c '"example.com", "198.18.0.1"' "$work/conf/split-tunnel.json")" 1
+
 echo "== System DNS"
 # A zone index, as macOS lists for a router that announces itself over IPv6, which mitmproxy can't read.
 printf 'nameserver fe80::1%%en0\nnameserver 1.1.1.1\n' > "$work/resolv.conf"
@@ -180,6 +214,7 @@ check "decrypted hosts still get no HTTPS record" "$(answer example.com TYPE65)"
 printf 'nameserver 192.0.2.1\n' > "$work/resolv.conf"  # reserved for documentation, never answers
 check "a new network's server applies right away" "$(answer cloudflare.com TYPE65 | grep -c NOERROR)" 0
 stop
+unset TEST_RESOLV_CONF
 
 echo "== Local block"
 TEST_BLOCK_LOCAL=1 start --mode "regular@$proxy_port"
@@ -211,7 +246,7 @@ def decide(host, port=80):
 
 class Test:
     def running(self):
-        off = [decide("192.168.1.1"), decide("127.0.0.1")]
+        off = [decide("192.168.1.1"), decide("127.0.0.1"), decide("0.1.2.3")]
         ctx.options.update(block_local_network=True)
         on = [decide(host) for host in ("192.168.1.1", "fe80::1%en0", "::ffff:172.16.0.1", "224.0.0.251",
                                         "100.100.100.100", "8.8.8.8", "198.18.0.1")]
@@ -221,10 +256,11 @@ class Test:
 addons = [block_local, Test()]
 EOF
 local=$("$mitmdump" -q --set server=false --set confdir="$work/conf" -s "$work/local-test.py" 2>&1 | grep '^LOCAL-TEST' || true)
-check "the local network is reachable by default" "$(echo "$local" | cut -d' ' -f2-3)" "passed refused"
-check "private, link-local and multicast addresses are refused when set" "$(echo "$local" | cut -d' ' -f4-8)" "refused refused refused refused refused"
-check "the internet and stand-in addresses stay reachable" "$(echo "$local" | cut -d' ' -f9-10)" "passed passed"
-check "the tunnel's DNS server stays reachable" "$(echo "$local" | cut -d' ' -f11)" passed
+check "the local network is reachable by default" "$(echo "$local" | cut -d' ' -f2)" passed
+check "loopback and 0.0.0.0/8 are always refused" "$(echo "$local" | cut -d' ' -f3-4)" "refused refused"
+check "private, link-local and multicast addresses are refused when set" "$(echo "$local" | cut -d' ' -f5-9)" "refused refused refused refused refused"
+check "the internet and stand-in addresses stay reachable" "$(echo "$local" | cut -d' ' -f10-11)" "passed passed"
+check "the tunnel's DNS server stays reachable" "$(echo "$local" | cut -d' ' -f12)" passed
 
 echo "== Local network block with the split tunnel"
 start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set block_local_network=true \
