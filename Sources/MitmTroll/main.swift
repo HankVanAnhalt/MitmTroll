@@ -331,6 +331,17 @@ struct ConnectView: View {
                     .opacity(model.splitTunnel ? 0 : 1)
             }
 
+            labeled("Local network") {
+                Picker("Local network", selection: Binding(
+                    get: { proxy.blocksLocalNetwork }, set: { proxy.blocksLocalNetwork = $0 })) {
+                    Text("Reachable").tag(false)
+                    Text("Blocked").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Whether devices in the tunnel reach the router, a NAS and this Mac's services, or only the internet. Restarts mitmproxy; the QR code stays the same.")
+            }
+
             labeled("Endpoint (leave empty for this Mac)") {
                 TextField("Endpoint", text: $model.endpoint, prompt: Text("Public address, e.g. a VPS"))
                     .textFieldStyle(.roundedBorder)

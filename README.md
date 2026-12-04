@@ -79,8 +79,10 @@ All devices share one tunnel configuration, so only one can be connected at a ti
 
 It holds the tunnel's private key. Whoever has it can use the tunnel and reach what the
 Mac reaches: the internet, the local network, and the Mac's services that listen on it.
-Connections to the Mac's loopback addresses (`127.0.0.1`) are refused. MitmTroll only
-shows the QR code on request.
+Connections to the Mac's loopback addresses (`127.0.0.1`) are refused. With **Local
+network** set to **Blocked**, so are private, link-local and multicast addresses: devices
+reach the internet only, as in a guest network. MitmTroll only shows the QR code on
+request.
 
 The status line in the menu shows when a device last used the tunnel, and the menu bar
 icon changes while one does. If that happens while all your devices have the tunnel off,
@@ -214,7 +216,7 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
   ([MitmproxyRuntime.swift](Sources/MitmTroll/MitmproxyRuntime.swift)), as Homebrew would
   re-sign it during the install and break its notarization.
 - **MitmTroll's own addons** in [Support/Internal](Support/Internal) (split tunnel,
-  loopback block, activity, system DNS, addon options) always load, last, and aren't
+  local block, activity, system DNS, addon options) always load, last, and aren't
   listed in the addons window. `ListAddonOptions.py` there never loads into the proxy:
   MitmTroll runs it on its own to read the enabled addons' options.
 - **To update mitmproxy**, change version and checksums in

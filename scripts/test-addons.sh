@@ -53,15 +53,16 @@ from mitmproxy.addons import dns_resolver
 _should_resolve = dns_resolver.DnsResolver._should_resolve
 dns_resolver.DnsResolver._should_resolve = staticmethod(lambda flow: _should_resolve(flow) and flow.server_conn.address is None)
 activity = _addon("Activity")
-block_loopback = _addon("BlockLoopback")
+block_local = _addon("BlockLocal")
 # Regular mode stands in for WireGuard mode.
 stand_in = types.SimpleNamespace(WireGuardMode=mode_specs.RegularMode)
 activity.mode_specs = stand_in
-if os.environ.get("TEST_BLOCK_LOOPBACK"):
-    block_loopback.mode_specs = stand_in
+if os.environ.get("TEST_BLOCK_LOCAL"):
+    block_local.mode_specs = stand_in
 
 # A DNS server that changes its answer: rebind.test first points at this Mac's network
-# address, where nothing listens on the test port, then at 127.0.0.1.
+# address, where nothing listens on the test port, then at 127.0.0.1. lan.test is on the
+# local network.
 import socket
 _getaddrinfo = socket.getaddrinfo
 _rebind_lookups = 0
@@ -76,10 +77,12 @@ def _rebinding_getaddrinfo(host, *args, **kwargs):
             probe.close()
         else:
             host = "127.0.0.1"
+    elif host == "lan.test":
+        host = "192.168.0.1"
     return _getaddrinfo(host, *args, **kwargs)
 socket.getaddrinfo = _rebinding_getaddrinfo
 
-addons = [activity.addons[0], block_loopback.addons[0], split_tunnel.addons[0], system_dns.addons[0]]
+addons = [activity.addons[0], block_local.addons[0], split_tunnel.addons[0], system_dns.addons[0]]
 EOF
 
 failures=0
@@ -178,12 +181,58 @@ printf 'nameserver 192.0.2.1\n' > "$work/resolv.conf"  # reserved for documentat
 check "a new network's server applies right away" "$(answer cloudflare.com TYPE65 | grep -c NOERROR)" 0
 stop
 
-echo "== Loopback block"
-TEST_BLOCK_LOOPBACK=1 start --mode "regular@$proxy_port"
+echo "== Local block"
+TEST_BLOCK_LOCAL=1 start --mode "regular@$proxy_port"
 check "connection to a loopback address is refused" "$(fetch http://example.com/)" 000
 stop
+# sh keeps an assignment made in front of a function call.
+unset TEST_BLOCK_LOCAL
 # The readiness check in start() was refused too.
 check "refusal is logged" "$(grep -q 'Refused a connection from the tunnel to 127.0.0.1' "$work/mitmdump.log" && echo yes)" yes
+
+# The regular mode only has the proxy's own address, so this calls the hook with mitmproxy's
+# own connection objects, inside mitmdump, and prints what it decided.
+cat > "$work/local-test.py" <<EOF
+import importlib.util, os
+from mitmproxy import ctx
+from mitmproxy.connection import Client
+from mitmproxy.proxy import mode_specs
+
+spec = importlib.util.spec_from_file_location("blocklocal", "$PWD/Support/Internal/BlockLocal.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+block_local = module.BlockLocal()
+
+def decide(host, port=80):
+    client = Client(peername=("10.0.0.1", 50000), sockname=(host, port),
+                    proxy_mode=mode_specs.ProxyMode.parse("wireguard"))
+    block_local.client_connected(client)
+    return "refused" if client.error else "passed"
+
+class Test:
+    def running(self):
+        off = [decide("192.168.1.1"), decide("127.0.0.1")]
+        ctx.options.update(block_local_network=True)
+        on = [decide(host) for host in ("192.168.1.1", "fe80::1%en0", "::ffff:172.16.0.1", "224.0.0.251",
+                                        "100.100.100.100", "8.8.8.8", "198.18.0.1")]
+        print("LOCAL-TEST", *off, *on, decide("10.0.0.53", 53), flush=True)
+        os._exit(0)
+
+addons = [block_local, Test()]
+EOF
+local=$("$mitmdump" -q --set server=false --set confdir="$work/conf" -s "$work/local-test.py" 2>&1 | grep '^LOCAL-TEST' || true)
+check "the local network is reachable by default" "$(echo "$local" | cut -d' ' -f2-3)" "passed refused"
+check "private, link-local and multicast addresses are refused when set" "$(echo "$local" | cut -d' ' -f4-8)" "refused refused refused refused refused"
+check "the internet and stand-in addresses stay reachable" "$(echo "$local" | cut -d' ' -f9-10)" "passed passed"
+check "the tunnel's DNS server stays reachable" "$(echo "$local" | cut -d' ' -f11)" passed
+
+echo "== Local network block with the split tunnel"
+start --mode "dns@$dns_port" --mode "regular@$proxy_port" --set block_local_network=true \
+  --set 'split_tunnel_hosts=^example\.com$' --set 'split_tunnel_hosts=^lan\.test$'
+check "decrypted host on the internet is reached" "$(fetch -H 'Host: example.com' "http://$(lookup example.com A)/")" 200
+check "stand-in for a name on the local network is refused" "$(fetch "http://$(lookup lan.test A)/")" 502
+stop
+check "refusal of a name on the local network is logged" "$(grep -c 'lan.test, which points at the local network (192.168.0.1)' "$work/mitmdump.log")" 1
 
 echo "== Block QUIC"
 # Without a WireGuard client there's no QUIC to send, so this calls the addon's hook with

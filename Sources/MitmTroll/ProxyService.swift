@@ -42,6 +42,17 @@ final class ProxyService {
         }
     }
 
+    private static let blocksLocalNetworkKey = "blocksLocalNetwork"
+    /// Whether devices reach only the internet through the tunnel, not the local network.
+    /// See BlockLocal.py. Kept across launches.
+    var blocksLocalNetwork = UserDefaults.standard.bool(forKey: ProxyService.blocksLocalNetworkKey) {
+        didSet {
+            guard blocksLocalNetwork != oldValue else { return }
+            UserDefaults.standard.set(blocksLocalNetwork, forKey: Self.blocksLocalNetworkKey)
+            if isEnabled { restart() }
+        }
+    }
+
     /// Whether mitmweb runs instead of mitmdump. Not kept across launches on purpose: mitmweb
     /// holds every flow in memory, which would add up on a Mac that runs for months.
     private(set) var isInspecting = false
@@ -238,6 +249,9 @@ final class ProxyService {
             // MitmTroll's own addons come last, so that an addon answering a DNS lookup itself,
             // e.g. to block a host, wins over the split tunnel.
             arguments += configuration.splitTunnelHosts.flatMap { ["--set", "split_tunnel_hosts=\($0)"] }
+            if blocksLocalNetwork {
+                arguments += ["--set", "block_local_network=true"]
+            }
             arguments += Self.internalAddons.flatMap { ["-s", $0.path] }
             if tool == .mitmweb {
                 // MitmTroll opens the browser itself, with the address read from the output.
@@ -334,7 +348,7 @@ final class ProxyService {
 
     /// MitmTroll's own addons, which the addons window doesn't list. See Support/Internal.
     /// SystemDNS.py comes after SplitTunnel.py, which answers some lookups itself.
-    private static let internalAddons = ["Activity.py", "BlockLoopback.py", "SplitTunnel.py", "SystemDNS.py", "AddonOptions.py"]
+    private static let internalAddons = ["Activity.py", "BlockLocal.py", "SplitTunnel.py", "SystemDNS.py", "AddonOptions.py"]
         .compactMap { Paths.supportFile("Internal/\($0)") }
 
     /// A child left behind by a crashed MitmTroll would keep the WireGuard port busy.

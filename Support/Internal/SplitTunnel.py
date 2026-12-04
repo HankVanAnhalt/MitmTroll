@@ -138,28 +138,24 @@ class SplitTunnel:
             data.server.error = f"Cannot look up {name}: {e}"
             return
         addresses = [sockaddr[0] for *_, sockaddr in infos]
-        # BlockLoopback.py only sees the stand-in address. A name that points at this Mac,
-        # such as localhost or one an addon's wildcard matches, would reach services meant
-        # for this Mac alone.
-        if this_mac := next((a for a in addresses if self._is_this_mac(a)), None):
-            data.server.error = f"{name} points at this Mac ({this_mac})"
-            log.warning(f"Refused a connection from the tunnel to {name}, which points at this Mac ({this_mac})")
+        # BlockLocal.py only sees the stand-in address. A name that points at this Mac, such
+        # as localhost or one an addon's wildcard matches, would reach services meant for
+        # this Mac alone; one that points at the local network, a network it may block.
+        block_local = ctx.master.addons.get("blocklocal")
+        if block_local is None:
+            data.server.error = "BlockLocal.py isn't loaded"
             return
+        for refused in addresses:
+            if where := block_local.refusal(refused):
+                data.server.error = f"{name} points at {where} ({refused})"
+                log.warning(f"Refused a connection from the tunnel to {name}, which points at {where} ({refused})")
+                return
         # Connect to the address checked here, not to the name: mitmproxy would look it up
-        # again, and a DNS server that changes its answer in between could point it at this
-        # Mac. As for connections without stand-in addresses, addons find the name in
+        # again, and a DNS server that changes its answer in between could point it at an
+        # address refused here. As for connections without stand-in addresses, addons find the name in
         # flow.request.pretty_host. The server still gets it as SNI.
         data.server.address = (addresses[0], port)
         data.server.sni = name
-
-    @staticmethod
-    def _is_this_mac(host: str) -> bool:
-        """Whether `host` is a loopback or unspecified address."""
-        try:
-            address = ipaddress.ip_address(host.split("%")[0])
-        except ValueError:
-            return False
-        return address.is_loopback or address.is_unspecified
 
     @staticmethod
     def _is_tunnel_dns(flow: dns.DNSFlow) -> bool:
