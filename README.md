@@ -7,6 +7,7 @@
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue?style=flat-square)
 ![Client: iOS and iPadOS](https://img.shields.io/badge/client-iOS%20%7C%20iPadOS-blue?style=flat-square)
 
+**Troll your iPhone's traffic!**
 A macOS menu bar app that runs [mitmproxy](https://mitmproxy.org) as a WireGuard endpoint
 for iPhone and iPad, so that your own Python addons can inspect and change their apps'
 HTTPS traffic. iOS trusts mitmproxy's certificate in all apps that don't pin theirs.
