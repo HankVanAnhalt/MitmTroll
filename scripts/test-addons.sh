@@ -256,7 +256,7 @@ class Test:
 addons = [block_local, Test()]
 EOF
 local=$("$mitmdump" -q --set server=false --set confdir="$work/conf" -s "$work/local-test.py" 2>&1 | grep '^LOCAL-TEST' || true)
-check "the local network is reachable by default" "$(echo "$local" | cut -d' ' -f2)" passed
+check "the local network is reachable unless block_local_network is set" "$(echo "$local" | cut -d' ' -f2)" passed
 check "loopback and 0.0.0.0/8 are always refused" "$(echo "$local" | cut -d' ' -f3-4)" "refused refused"
 check "private, link-local and multicast addresses are refused when set" "$(echo "$local" | cut -d' ' -f5-9)" "refused refused refused refused refused"
 check "the internet and stand-in addresses stay reachable" "$(echo "$local" | cut -d' ' -f10-11)" "passed passed"
