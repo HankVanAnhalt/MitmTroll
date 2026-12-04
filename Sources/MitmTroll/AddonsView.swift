@@ -37,67 +37,115 @@ struct AddonsView: View {
                 AddonOptionsView(addon: addon, library: library)
             }
         }
-        Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to files apply automatically. The slider button sets an addon's options. Output goes to ~/Library/Logs/MitmTroll/mitmdump.log.")
+        Text("Only the hosts in the addons' #!hostname headers are decrypted; everything else passes through untouched. Changes to files apply automatically. The slider button sets an addon's options.")
             .captionStyle()
     }
 
+    /// Open by default only while it's needed: with no addons or repositories of your own
+    /// yet, or with a problem to look at. After that, what you chose.
+    private var showsSources: Binding<Bool> {
+        Binding(
+            get: {
+                form.showsSources ?? (hasNoSources || hasSourceProblems)
+            },
+            set: { form.showsSources = $0 })
+    }
+
+    private var hasNoSources: Bool {
+        library.settings.repos.isEmpty && library.addons.allSatisfy { $0.source == "Built-in" }
+    }
+
+    private var hasSourceProblems: Bool {
+        !library.folderWarnings.isEmpty || !library.errors.isEmpty
+    }
+
+    private var sourcesSummary: String {
+        let folder = (library.folder.path as NSString).abbreviatingWithTildeInPath
+        let count = library.settings.repos.count
+        return "\(folder) · \(count == 0 ? "no" : String(count)) \(count == 1 ? "repository" : "repositories")"
+    }
+
     private var sources: some View {
-        GroupBox("Sources") {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Addons are Python code that runs with your user's rights and sees everything MitmTroll decrypts. Only add addons from sources you trust, and read them before you do.",
-                      systemImage: "exclamationmark.shield")
-                    .captionStyle()
-                HStack {
-                    Image(systemName: "folder")
-                    Text((library.folder.path as NSString).abbreviatingWithTildeInPath)
+        VStack(alignment: .leading, spacing: 8) {
+            Button { showsSources.wrappedValue.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(showsSources.wrappedValue ? 90 : 0))
+                        .frame(width: 12)
+                    Text("Sources").fontWeight(.medium)
+                    Text(sourcesSummary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Spacer()
-                    Button("Show") { NSWorkspace.shared.open(library.folder) }
-                    Button("Change…", action: chooseFolder)
-                    if library.settings.folder != nil {
-                        Button("Default") { changeFolder(to: nil) }
+                    if hasSourceProblems {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .help("A repository couldn't sync, or the folder needs a look")
                     }
                 }
-                Text("MitmTroll loads the .py files in this folder and in its subfolders, one level deep; subfolders starting with “_” are skipped. Each repository below is synced into its own subfolder, named owner-repo, which is overwritten on every sync. Everything else in the folder is left alone.")
-                    .captionStyle()
-                ForEach(library.folderWarnings, id: \.self) { warning in
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                ForEach(library.settings.repos) { repo in
-                    RepoRow(repo: repo, library: library)
-                }
-
-                HStack {
-                    TextField("https://github.com/owner/repo", text: $form.repoURL)
-                        .onSubmit(addRepo)
-                    Button("Add Repository", action: addRepo)
-                        .disabled(form.repoURL.isEmpty || form.isAdding)
-                }
-                HStack {
-                    SecureField(
-                        library.hasToken ? "Token saved. Enter a new one to replace it." : "Token for private repositories",
-                        text: $form.token)
-                        .onSubmit(saveToken)
-                    Button("Save Token", action: saveToken)
-                        .disabled(form.token.isEmpty)
-                    if library.hasToken {
-                        Button("Remove") { Task { await library.saveToken("") } }
-                    }
-                }
-                Text("Repositories sync when MitmTroll starts. For private ones, create a fine-grained token on GitHub with read-only access to “Contents”. A link to …/tree/<branch>/<folder> uses only that folder.")
-                    .captionStyle()
-                Label("New addons from a repository start switched off: read them, then switch them on. Changes to addons that are on take effect with every sync, so prefer a link to a tag, e.g. …/tree/v1.0, and change it when you've read the new version.",
-                      systemImage: "checkmark.shield")
-                    .captionStyle()
-                Text("The token is kept in your keychain. After MitmTroll has been updated, macOS asks once whether it may use the token; choose “Always Allow”.")
-                    .captionStyle()
+                .contentShape(Rectangle())
             }
-            .padding(4)
+            .buttonStyle(.plain)
+
+            if showsSources.wrappedValue {
+                GroupBox { sourceSettings.padding(4) }
+            }
+        }
+    }
+
+    private var sourceSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Addons are Python code with your user's rights, and see everything MitmTroll decrypts. Only add sources you trust, and read their addons first.",
+                  systemImage: "exclamationmark.shield")
+                .captionStyle()
+            HStack {
+                Image(systemName: "folder")
+                Text((library.folder.path as NSString).abbreviatingWithTildeInPath)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("Show") { NSWorkspace.shared.open(library.folder) }
+                Button("Change…", action: chooseFolder)
+                if library.settings.folder != nil {
+                    Button("Default") { changeFolder(to: nil) }
+                }
+            }
+            Text("Loads the .py files here and one subfolder level deep, except in folders starting with “_”. Each repository syncs into a subfolder named owner-repo, which every sync overwrites.")
+                .captionStyle()
+            ForEach(library.folderWarnings, id: \.self) { warning in
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            ForEach(library.settings.repos) { repo in
+                RepoRow(repo: repo, library: library)
+            }
+
+            HStack {
+                TextField("https://github.com/owner/repo", text: $form.repoURL)
+                    .onSubmit(addRepo)
+                Button("Add Repository", action: addRepo)
+                    .disabled(form.repoURL.isEmpty || form.isAdding)
+            }
+            HStack {
+                SecureField(
+                    library.hasToken ? "Token saved. Enter a new one to replace it." : "Token for private repositories",
+                    text: $form.token)
+                    .onSubmit(saveToken)
+                Button("Save Token", action: saveToken)
+                    .disabled(form.token.isEmpty)
+                if library.hasToken {
+                    Button("Remove") { Task { await library.saveToken("") } }
+                }
+            }
+            Text("Repositories sync when MitmTroll starts. …/tree/<branch>/<folder> uses only that folder. Private ones need a fine-grained token with read-only “Contents”, kept in your keychain; after an update, macOS asks once for it: choose “Always Allow”.")
+                .captionStyle()
+            Label("New addons start switched off. Those from a repository that are on change with every sync, so prefer a link to a tag, e.g. …/tree/v1.0.",
+                  systemImage: "checkmark.shield")
+                .captionStyle()
         }
     }
 
@@ -274,4 +322,6 @@ private final class AddonForm: ObservableObject {
     @Published var isAdding = false
     /// The addon whose options sheet is open.
     @Published var optionsAddon: AddonFile?
+    /// Whether the sources show, once chosen; nil until then (see AddonsView.showsSources).
+    @Published var showsSources: Bool?
 }

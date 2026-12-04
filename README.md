@@ -124,8 +124,8 @@ def response(flow: http.HTTPFlow) -> None:
     flow.response.headers["x-seen-by"] = ctx.options.example_tag
 ```
 
-Saved in the addon folder (Addons window › Show), it decrypts `api.example.com` and
-marks its responses. mitmproxy reloads it on every edit. Options like `example_tag` are
+Saved in the addon folder (Addons window › Show) and switched on there, it decrypts
+`api.example.com` and marks its responses. mitmproxy reloads it on every edit. Options like `example_tag` are
 set with the slider button next to the addon while it's switched on; applying restarts
 mitmproxy. mitmproxy's own options, except mode, decrypted hosts and addons, go in
 `~/Library/Application Support/MitmTroll/mitmproxy/config.yaml` and apply after pausing
@@ -167,8 +167,9 @@ methods of a class in `addons = [...]`. See mitmproxy's
   synced at startup into `owner-repo` in the addon folder, which each sync overwrites.
   Private ones need a fine-grained token with read-only "Contents", kept in the keychain.
 
-New addons from repositories start switched off, as they're someone else's code. Link to
-a tag rather than a branch, so that changes only arrive when you move to a newer tag.
+New addons start switched off, so that nothing runs before you've switched it on; the
+built-in ones start switched on. From repositories, link to a tag rather than a branch, so
+that changes only arrive when you move to a newer tag.
 Files and folders starting with `_` are skipped, e.g. for helper modules. Addons can only
 use the standard library and mitmproxy, and what they log shows up in the live log.
 

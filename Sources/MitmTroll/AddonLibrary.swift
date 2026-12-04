@@ -151,30 +151,39 @@ final class AddonLibrary {
         /// nil means the default folder in Application Support.
         var folder: String?
         var repos: [GitHubRepo] = []
-        /// Addons switched off. New addons start switched on, except those from repositories.
+        /// Addons switched off. Built-in addons start switched on, all others switched off.
         var disabled: Set<String> = []
         /// Addons from repositories that MitmTroll has come across. Any other one is new and
         /// starts switched off. nil in settings saved before this existed.
         var seen: Set<String>?
+        /// The same for the addon folder. nil in settings saved before this existed.
+        var seenInFolder: Set<String>?
         /// Addon options set in the addons window, by option name. Kept while their addon is
         /// off or gone, so that they apply again when it's back. nil in settings saved before
         /// this existed.
         var options: [String: [String]]?
 
-        /// Switches off addons from repositories that weren't there before, so that code that
-        /// arrives with a sync neither runs nor gets hosts decrypted before the user has
-        /// looked at it. Returns whether anything changed.
-        mutating func switchOffNewRepositoryAddons(among ids: [String]) -> Bool {
-            let repositoryAddons = ids.filter { $0.hasPrefix("github:") }
-            guard let seen else {
+        /// Switches off addons from repositories and the addon folder that weren't there
+        /// before, so that code that arrives with a sync or a new file neither runs nor gets
+        /// hosts decrypted before the user has switched it on. Returns whether anything changed.
+        mutating func switchOffNewAddons(among ids: [String]) -> Bool {
+            let fromRepositories = Self.switchOffNew(ids.filter { $0.hasPrefix("github:") },
+                                                     seen: &seen, disabled: &disabled)
+            let fromFolder = Self.switchOffNew(ids.filter { $0.hasPrefix("folder") },
+                                               seen: &seenInFolder, disabled: &disabled)
+            return fromRepositories || fromFolder
+        }
+
+        private static func switchOffNew(_ ids: [String], seen: inout Set<String>?, disabled: inout Set<String>) -> Bool {
+            guard let known = seen else {
                 // The first scan with settings from before: keep the switches as they are.
-                self.seen = Set(repositoryAddons)
+                seen = Set(ids)
                 return true
             }
-            let new = repositoryAddons.filter { !seen.contains($0) }
+            let new = ids.filter { !known.contains($0) }
             guard !new.isEmpty else { return false }
             disabled.formUnion(new)
-            self.seen = seen.union(new)
+            seen = known.union(new)
             return true
         }
     }
@@ -204,7 +213,7 @@ final class AddonLibrary {
     @ObservationIgnored private var optionsRead: Task<Void, Never>?
     /// Subfolders of repositories that aren't in `settings.repos` (yet or any more): one being
     /// added, or one removed while its sync still runs. Kept out of the scan, so that their
-    /// files don't load as the addon folder's own, which start switched on.
+    /// files don't load as the addon folder's own, which may be switched on.
     @ObservationIgnored private var reserved: Set<String> = []
     /// Set when the settings couldn't be read: the first scan switches every addon off.
     @ObservationIgnored private var switchAllOff = false
@@ -311,8 +320,8 @@ final class AddonLibrary {
     }
 
     /// Reads the options of the enabled addons again if any of them was added, removed or
-    /// changed. Only enabled addons: reading runs an addon's code, and addons from
-    /// repositories start switched off so that nothing runs before the user has read them.
+    /// changed. Only enabled addons: reading runs an addon's code, and new addons start
+    /// switched off so that nothing runs before the user has switched it on.
     private func readOptionsIfChanged() {
         let enabled = addons.filter(isEnabled)
         let fingerprint = Dictionary(enabled.map { ($0.url.path, $0.modified) }, uniquingKeysWith: { first, _ in first })
@@ -398,6 +407,7 @@ final class AddonLibrary {
             // Switches belong to addons that are no longer there; keep only the built-in ones'.
             settings.disabled = settings.disabled.filter { $0.hasPrefix("builtin/") }
             settings.seen?.removeAll()
+            settings.seenInFolder?.removeAll()
         }
         settings.folder = url?.path
         save()
@@ -510,7 +520,7 @@ final class AddonLibrary {
         }
         let changed = found != addons
         if changed { addons = found }
-        if settings.switchOffNewRepositoryAddons(among: found.map(\.id)) {
+        if settings.switchOffNewAddons(among: found.map(\.id)) {
             save()  // tells mitmdump too
         } else if changed {
             onChange?()

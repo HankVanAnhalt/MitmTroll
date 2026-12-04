@@ -92,31 +92,50 @@ struct UpdaterTests {
     }
 }
 
-struct NewRepositoryAddonTests {
+struct NewAddonTests {
     @Test func firstScanKeepsExistingSwitches() {
         var settings = AddonLibrary.Settings()
-        let changed = settings.switchOffNewRepositoryAddons(among: ["builtin/BlockQUIC.py", "github:o/r/Ads.py"])
+        let changed = settings.switchOffNewAddons(
+            among: ["builtin/BlockQUIC.py", "github:o/r/Ads.py", "folder/Mine.py"])
         #expect(changed)
         #expect(settings.disabled.isEmpty)
         #expect(settings.seen == ["github:o/r/Ads.py"])
+        #expect(settings.seenInFolder == ["folder/Mine.py"])
     }
 
-    @Test func newAddonsFromRepositoriesStartSwitchedOff() {
+    @Test func newAddonsStartSwitchedOff() {
         var settings = AddonLibrary.Settings()
         settings.seen = ["github:o/r/Ads.py"]
-        let changed = settings.switchOffNewRepositoryAddons(
-            among: ["github:o/r/Ads.py", "github:o/r/New.py", "folder/Mine.py"])
+        settings.seenInFolder = ["folder/Mine.py"]
+        let changed = settings.switchOffNewAddons(among: [
+            "builtin/BlockQUIC.py", "github:o/r/Ads.py", "github:o/r/New.py",
+            "folder/Mine.py", "folder/Fresh.py", "folder:tools/Helper.py",
+        ])
         #expect(changed)
-        #expect(settings.disabled == ["github:o/r/New.py"], "only the repository's new addon")
+        #expect(settings.disabled == ["github:o/r/New.py", "folder/Fresh.py", "folder:tools/Helper.py"],
+                "only new addons, never built-in ones")
         #expect(settings.seen == ["github:o/r/Ads.py", "github:o/r/New.py"])
+        #expect(settings.seenInFolder == ["folder/Mine.py", "folder/Fresh.py", "folder:tools/Helper.py"])
     }
 
     @Test func switchedOnAddonsStayOn() {
         var settings = AddonLibrary.Settings()
         settings.seen = ["github:o/r/Ads.py"]
-        let changed = settings.switchOffNewRepositoryAddons(among: ["github:o/r/Ads.py"])
+        settings.seenInFolder = ["folder/Mine.py"]
+        let changed = settings.switchOffNewAddons(among: ["github:o/r/Ads.py", "folder/Mine.py"])
         #expect(!changed)
         #expect(settings.disabled.isEmpty)
+    }
+
+    /// Settings from before seenInFolder: the folder's addons keep their switches once, while
+    /// new repository addons are still switched off.
+    @Test func folderAddonsKeepTheirSwitchesAfterAnUpgrade() {
+        var settings = AddonLibrary.Settings()
+        settings.seen = ["github:o/r/Ads.py"]
+        let changed = settings.switchOffNewAddons(among: ["github:o/r/New.py", "folder/Mine.py"])
+        #expect(changed)
+        #expect(settings.disabled == ["github:o/r/New.py"])
+        #expect(settings.seenInFolder == ["folder/Mine.py"])
     }
 }
 
