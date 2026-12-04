@@ -177,11 +177,11 @@ use the standard library and mitmproxy, and what they log shows up in the live l
 
 Next to the addons, the menu opens:
 
-- **mitmweb** on `127.0.0.1:8081` with a token. Switches back to mitmdump once no tab has
-  had it open for five minutes.
 - **Live Log**, without the WireGuard private key and mitmweb's token.
 - **Settings** (the gear), for what the proxy allows, e.g. whether devices reach the local
   network. Unlike the settings next to the QR code, they need no new scan. Also:
+  - **mitmweb** on `127.0.0.1:8081` with a token. Switches back to mitmdump once no tab
+    has had it open for five minutes.
   - **Update**, for Homebrew installs: checks GitHub, has Homebrew build the new version
     and restarts MitmTroll. A red dot on the gear shows an update from the daily check,
     which tells GitHub your IP address. Output in `$TMPDIR/mitmtroll-update.log`.

@@ -93,7 +93,7 @@ struct MenuView: View {
 
             // Each icon has room for its round highlight above it, which reads as part of the
             // gap; pulled up by that much, the status line sits midway between title and icons.
-            HStack(spacing: 12) {
+            HStack(spacing: 16) {
                 RoundButton(systemImage: proxy.isEnabled ? "pause.fill" : "play.fill") {
                     proxy.isEnabled ? proxy.stop() : proxy.start()
                 }
@@ -102,9 +102,6 @@ struct MenuView: View {
                     .help("Connect a device")
                 RoundButton(systemImage: "puzzlepiece.extension") { show(AddonsView.windowID) }
                     .help("Addons")
-                // No running indicator: MitmTroll switches back to mitmdump by itself.
-                RoundButton(systemImage: "rectangle.and.text.magnifyingglass") { proxy.openInspector() }
-                    .help("mitmweb")
                 RoundButton(systemImage: "text.alignleft") { show(LogView.windowID) }
                     .help("Live Log")
                 // Updating is in the settings, so point out an update here.

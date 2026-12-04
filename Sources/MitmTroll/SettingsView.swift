@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings of the proxy on this Mac, and MitmTroll itself: updating, quitting and
+/// Settings of the proxy on this Mac, mitmweb, and MitmTroll itself: updating, quitting and
 /// uninstalling. Unlike the settings next to the QR code, these aren't part of the tunnel
 /// configuration, so devices don't need to scan it again.
 struct SettingsView: View {
@@ -21,6 +21,16 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             } footer: {
                 Text("Whether devices in the tunnel reach your router, a NAS and this Mac's services, or only the internet, as in a guest network. Services on 127.0.0.1 are never reachable. Changing this restarts mitmproxy; devices keep their tunnel.")
+                    .captionStyle()
+            }
+
+            Section {
+                // No running indicator: MitmTroll switches back to mitmdump by itself.
+                LabeledContent("mitmweb") {
+                    Button("Open in Browser") { proxy.openInspector() }
+                }
+            } footer: {
+                Text("Shows every flow in mitmproxy's web interface, on 127.0.0.1:8081 with a token. Opening it restarts mitmproxy; it switches back once no tab has had it open for five minutes.")
                     .captionStyle()
             }
 
