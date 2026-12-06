@@ -15,7 +15,7 @@ enum WireGuard {
     }
 
     /// Routes for the split tunnel: the DNS server and the stand-in addresses that
-    /// SplitTunnel.py hands out for decrypted hosts. Keep in sync with SplitTunnel.py.
+    /// SplitTunnel.py hands out for decrypted hosts. Keep in sync with Support/Internal/mitmtroll_tunnel.py.
     static let splitTunnelAllowedIPs = "10.0.0.53/32, 198.18.0.0/15"
 
     /// nil until mitmdump has created `wireguard.conf` in its confdir.

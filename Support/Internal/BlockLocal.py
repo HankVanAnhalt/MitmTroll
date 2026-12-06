@@ -27,6 +27,8 @@ import logging
 from mitmproxy import connection, ctx
 from mitmproxy.proxy import mode_specs
 
+import mitmtroll_tunnel
+
 log = logging.getLogger(__name__)
 
 LOCAL_NETWORKS = [
@@ -47,9 +49,6 @@ LOCAL_NETWORKS = [
 # destination anywhere.
 THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 
-# mitmproxy's DNS server in the tunnel, which isn't on the local network.
-# Keep in sync with WireGuard.swift.
-TUNNEL_DNS = ("10.0.0.53", 53)
 
 
 class BlockLocal:
@@ -74,7 +73,7 @@ class BlockLocal:
             return
         # For connections from the tunnel, this is where the device connected to.
         host, port, *_ = client.sockname
-        if (host, port) == TUNNEL_DNS:
+        if (host, port) == mitmtroll_tunnel.DNS_SERVER:
             return
         if not (where := self.refusal(host)):
             return

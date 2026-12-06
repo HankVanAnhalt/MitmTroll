@@ -32,8 +32,13 @@ trap cleanup EXIT
 # Loads the addons from Support/Internal. mitmproxy calls a module-level load() as a hook,
 # so the helper has another name.
 cat > "$work/harness.py" <<EOF
-import importlib.util, os, types
+import importlib.util, os, sys, types
 from mitmproxy.proxy import mode_specs
+
+# As mitmproxy does while it loads them, so that they find mitmtroll_tunnel next to them.
+sys.path.insert(0, "$PWD/Support/Internal")
+import mitmtroll_tunnel
+mitmtroll_tunnel.is_tunnel_dns = lambda flow: True
 
 def _addon(name):
     spec = importlib.util.spec_from_file_location(name, "$PWD/Support/Internal/" + name + ".py")
@@ -42,11 +47,9 @@ def _addon(name):
     return module
 
 split_tunnel = _addon("SplitTunnel")
-split_tunnel.SplitTunnel._is_tunnel_dns = staticmethod(lambda flow: True)
 if os.environ.get("TEST_SPLIT_TUNNEL_SIZE"):
     split_tunnel.LAST = split_tunnel.FIRST + int(os.environ["TEST_SPLIT_TUNNEL_SIZE"]) - 1
 system_dns = _addon("SystemDNS")
-system_dns.SystemDNS._is_tunnel_dns = staticmethod(lambda flow: True)
 if os.environ.get("TEST_RESOLV_CONF"):
     system_dns.RESOLV_CONF = system_dns.Path(os.environ["TEST_RESOLV_CONF"])
 # In DNS mode, mitmproxy's resolver takes every lookup. In the tunnel, it leaves those that
@@ -228,11 +231,12 @@ check "refusal is logged" "$(grep -q 'Refused a connection from the tunnel to 12
 # The regular mode only has the proxy's own address, so this calls the hook with mitmproxy's
 # own connection objects, inside mitmdump, and prints what it decided.
 cat > "$work/local-test.py" <<EOF
-import importlib.util, os
+import importlib.util, os, sys
 from mitmproxy import ctx
 from mitmproxy.connection import Client
 from mitmproxy.proxy import mode_specs
 
+sys.path.insert(0, "$PWD/Support/Internal")
 spec = importlib.util.spec_from_file_location("blocklocal", "$PWD/Support/Internal/BlockLocal.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)

@@ -22,7 +22,8 @@ from pathlib import Path
 
 from mitmproxy import ctx, dns
 from mitmproxy.net.dns import op_codes, types
-from mitmproxy.proxy import mode_specs
+
+import mitmtroll_tunnel
 
 RESOLV_CONF = Path("/etc/resolv.conf")
 
@@ -46,7 +47,7 @@ class SystemDNS:
         self.server: str | None = None
 
     def dns_request(self, flow: dns.DNSFlow) -> None:
-        if flow.response or flow.error or not self._is_tunnel_dns(flow) or ctx.options.dns_name_servers:
+        if flow.response or flow.error or not mitmtroll_tunnel.is_tunnel_dns(flow) or ctx.options.dns_name_servers:
             return
         message = flow.request
         question = message.question
@@ -68,14 +69,6 @@ class SystemDNS:
         except OSError:
             return None
         return self.server
-
-    @staticmethod
-    def _is_tunnel_dns(flow: dns.DNSFlow) -> bool:
-        # The same check as mitmproxy's own resolver: lookups sent to the tunnel's DNS server.
-        return (
-            isinstance(flow.client_conn.proxy_mode, mode_specs.WireGuardMode)
-            and flow.server_conn.address == ("10.0.0.53", 53)
-        )
 
 
 addons = [SystemDNS()]

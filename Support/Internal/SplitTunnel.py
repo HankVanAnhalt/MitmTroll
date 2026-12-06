@@ -40,13 +40,13 @@ from pathlib import Path
 
 from mitmproxy import ctx, dns
 from mitmproxy.net.dns import classes, op_codes, types
-from mitmproxy.proxy import mode_specs, server_hooks
+from mitmproxy.proxy import server_hooks
+
+import mitmtroll_tunnel
 
 log = logging.getLogger(__name__)
 
-# 198.18.0.0/15 is reserved for benchmarking (RFC 2544), so no real server uses it.
-# Keep in sync with WireGuard.swift.
-NETWORK = ipaddress.IPv4Network("198.18.0.0/15")
+NETWORK = mitmtroll_tunnel.STAND_INS
 FIRST = int(NETWORK.network_address) + 1
 # Fewer than the network holds: with a wildcard host, every new name gets an address, and
 # all of them are saved and read again. Once they're used up, the address handed out
@@ -100,7 +100,7 @@ class SplitTunnel:
             self._write()
 
     def dns_request(self, flow: dns.DNSFlow) -> None:
-        if not self._is_tunnel_dns(flow) or flow.response or flow.error:
+        if not mitmtroll_tunnel.is_tunnel_dns(flow) or flow.response or flow.error:
             return  # another addon has already answered
         message = flow.request
         question = message.question
@@ -162,14 +162,6 @@ class SplitTunnel:
         # flow.request.pretty_host. The server still gets it as SNI.
         data.server.address = (addresses[0], port)
         data.server.sni = name
-
-    @staticmethod
-    def _is_tunnel_dns(flow: dns.DNSFlow) -> bool:
-        # The same check as mitmproxy's own resolver: lookups sent to the tunnel's DNS server.
-        return (
-            isinstance(flow.client_conn.proxy_mode, mode_specs.WireGuardMode)
-            and flow.server_conn.address == ("10.0.0.53", 53)
-        )
 
     def _address(self, name: str) -> int:
         if name in self.addresses:

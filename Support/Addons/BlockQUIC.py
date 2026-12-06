@@ -53,7 +53,7 @@ from mitmproxy.proxy.layers.quic import quic_parse_client_hello_from_datagrams
 log = logging.getLogger(__name__)
 
 # The stand-in addresses that MitmTroll's split tunnel gives decrypted hosts. Keep in sync
-# with Support/Internal/SplitTunnel.py.
+# with Support/Internal/mitmtroll_tunnel.py.
 STAND_INS = ipaddress.IPv4Network("198.18.0.0/15")
 QUIC_PORT = 443
 # An app retries, and every datagram that comes after a refusal is a new connection to
