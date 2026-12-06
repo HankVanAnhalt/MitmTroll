@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 
-from mitmproxy import ctx, exceptions
+from mitmproxy import ctx
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +59,9 @@ class AddonOptions:
             # makes a list empty, or an optional value None.
             specs = [f"{name}={value}" for value in self.values[name]] or [name]
             ctx.options.set(*specs, defer=True)
-        except exceptions.OptionsError as error:
+        except Exception as error:
+            # Not only OptionsError: for a type --set doesn't take, such as float, mitmproxy
+            # raises NotImplementedError, which would also stop the options after this one.
             log.warning(f"Couldn't set the option {name} from the addons window: {error}")
         finally:
             self.applying = False

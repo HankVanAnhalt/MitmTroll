@@ -18,6 +18,8 @@ struct AddonOption: Decodable, Equatable, Identifiable, Sendable {
         case text
         case list
         case choice([String])
+        /// A type that `--set` doesn't take, such as float: config.yaml only.
+        case unsupported
     }
 
     var kind: Kind {
@@ -25,8 +27,9 @@ struct AddonOption: Decodable, Equatable, Identifiable, Sendable {
         switch type {
         case "bool": return .bool
         case "int", "optional int": return .int
+        case "str", "optional str": return .text
         case "sequence of str": return .list
-        default: return .text
+        default: return .unsupported
         }
     }
 
@@ -70,6 +73,7 @@ struct AddonOption: Decodable, Equatable, Identifiable, Sendable {
         case .text: values.count == 1
         case .list: true
         case .choice(let choices): values.count == 1 && choices.contains(values[0])
+        case .unsupported: false
         }
     }
 

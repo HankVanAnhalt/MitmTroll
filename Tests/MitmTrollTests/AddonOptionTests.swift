@@ -13,6 +13,13 @@ struct AddonOptionTests {
         #expect(option("sequence of str", default: []).kind == .list)
         #expect(option("optional str", default: []).kind == .text)
         #expect(option("str", default: ["a"], choices: ["a", "b"]).kind == .choice(["a", "b"]))
+        #expect(option("float", default: ["0.5"]).kind == .unsupported)
+    }
+
+    /// mitmproxy's --set raises for e.g. a float, so its value can't come from the window.
+    @Test func unsupportedTypesKeepTheirDefault() {
+        #expect(option("float", default: ["0.5"]).values(from: "0.5") == .success(nil))
+        #expect(option("float", default: ["0.5"]).accepts(["0.7"]) == false)
     }
 
     @Test func theDefaultIsNotSaved() {

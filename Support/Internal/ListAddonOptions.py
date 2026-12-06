@@ -68,11 +68,20 @@ def addons_in(addon):
         yield from addons_in(child)
 
 
+def type_name(typespec) -> str:
+    # typespec_to_str raises for types like Optional[float], which mitmproxy accepts; this
+    # has to print its line, or MitmTroll waits for it to time out.
+    try:
+        return typecheck.typespec_to_str(typespec)
+    except Exception:
+        return typespec.__name__ if isinstance(typespec, type) else str(typespec).replace("typing.", "")
+
+
 def describe(name: str) -> dict:
     option = ctx.options._options[name]
     return {
         "name": name,
-        "type": typecheck.typespec_to_str(option.typespec),
+        "type": type_name(option.typespec),
         "default": strings(option.default),
         "help": option.help,
         "choices": [str(c) for c in option.choices] if option.choices else None,

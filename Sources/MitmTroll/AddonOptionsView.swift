@@ -118,6 +118,11 @@ private struct OptionEditor: View {
                 TextField(option.name, text: $text, prompt: Text(option.default.first ?? "None"))
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
+            case .unsupported:
+                Text(option.name).font(.callout.monospaced())
+                Text("\(option.default.joined(separator: ", ")) (\(option.type), only in mitmproxy's config.yaml)")
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
             }
             if !option.help.isEmpty {
                 Text(option.help + (option.kind == .list ? " One per line." : "")).captionStyle()
