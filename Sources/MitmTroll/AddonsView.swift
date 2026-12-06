@@ -252,18 +252,20 @@ private struct AddonRow: View {
                 if let description = addon.header.description {
                     Text(description).captionStyle()
                 }
-                if addon.header.hosts.isEmpty {
-                    Text("No #!hostname: decrypts nothing itself. Sees DNS lookups and connections, with the split tunnel only those to decrypted hosts.")
-                        .captionStyle()
-                } else {
-                    let hosts = addon.header.hosts.joined(separator: ", ")
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Image(systemName: "lock.open").help("Decrypted")
-                        Text(hosts).lineLimit(2).help(hosts)
+                let hosts = addon.header.hosts.joined(separator: ", ")
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "lock")
+                    if hosts.isEmpty {
+                        Text("None itself")
+                    } else {
+                        Text(hosts).monospaced().lineLimit(2)
                     }
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(hosts.isEmpty
+                      ? "No #!hostname: decrypts nothing itself. Sees DNS lookups and connections, with the split tunnel only those to decrypted hosts."
+                      : "Decrypted: \(hosts)")
             }
 
             Spacer()
