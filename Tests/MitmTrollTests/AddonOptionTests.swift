@@ -64,15 +64,23 @@ struct AddonOptionTests {
 
     @Test func readsTheListerOutput() throws {
         let output = """
-            [12:00:00.000] Loading script /x/AddonOptions.py
+            [12:00:00.000] Loading script /x/ListAddonOptions.py
+
+            MITMTROLL-OPTIONS {}
+            Output of A without a newline
             MITMTROLL-OPTIONS {"/a/A.py": {"options": [{"name": "a_hosts", "type": "sequence of str", \
-            "default": ["x"], "help": "Hosts.", "choices": null}]}, "/a/B.py": {"error": "SyntaxError: bad"}}
+            "default": ["x"], "help": "Hosts.", "choices": null}]}}
+
+            MITMTROLL-OPTIONS {"/a/B.py": {"error": "SyntaxError: bad"}}
 
             """
         let lists = try #require(AddonOptionReader.parse(Data(output.utf8)))
         #expect(lists["/a/A.py"] == .options([AddonOption(
             name: "a_hosts", type: "sequence of str", default: ["x"], help: "Hosts.", choices: nil)]))
         #expect(lists["/a/B.py"] == .failed("SyntaxError: bad"))
+        #expect(lists.count == 2)
+        // It started, but no addon got done.
+        #expect(AddonOptionReader.parse(Data("MITMTROLL-OPTIONS {}\n".utf8)) == [:])
         #expect(AddonOptionReader.parse(Data("Traceback ...".utf8)) == nil)
     }
 }

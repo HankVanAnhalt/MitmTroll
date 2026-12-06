@@ -95,21 +95,47 @@ enum AddonOptionList: Equatable, Sendable {
 enum AddonOptionReader {
     static let marker = "MITMTROLL-OPTIONS "
 
-    /// The options of each addon file. Blocks for about a second, so call it off the main thread.
+    /// After this long, the addon that is loading counts as hanging.
+    private static let timeout: TimeInterval = 20
+
+    /// The options of each addon file. Blocks for about a second, or longer for an addon that
+    /// hangs, so call it off the main thread.
     static func read(_ scripts: [String]) -> [String: AddonOptionList] {
-        guard !scripts.isEmpty else { return [:] }
-        do {
-            guard let mitmdump = try MitmproxyRuntime.executable(.mitmdump),
-                  let script = Paths.supportFile("Internal/ListAddonOptions.py")
-            else { return failure("mitmdump not found", for: scripts) }
-            let output = try run(mitmdump, script: script, addons: scripts)
-            return parse(output) ?? failure("mitmdump didn't list the options", for: scripts)
-        } catch {
-            return failure(error.localizedDescription, for: scripts)
+        var lists: [String: AddonOptionList] = [:]
+        var remaining = scripts
+        while !remaining.isEmpty {
+            let output: (data: Data, timedOut: Bool)
+            let read: [String: AddonOptionList]
+            do {
+                output = try run(remaining)
+                guard let parsed = parse(output.data) else { throw Failure("mitmdump didn't list the options") }
+                read = parsed
+            } catch {
+                lists.merge(failure(error.localizedDescription, for: remaining)) { _, new in new }
+                break
+            }
+            lists.merge(read) { _, new in new }
+            remaining.removeAll { read[$0] != nil }
+            // The addons are read in order, so the first one without a result stopped
+            // mitmdump. Another run reads those after it.
+            guard let stuck = remaining.first else { break }
+            lists[stuck] = .failed(output.timedOut
+                ? "Still loading after \(Int(timeout)) seconds."
+                : "Ended mitmdump while loading.")
+            remaining.removeFirst()
         }
+        return lists
     }
 
-    private static func run(_ mitmdump: URL, script: URL, addons: [String]) throws -> Data {
+    private struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+
+    private static func run(_ addons: [String]) throws -> (data: Data, timedOut: Bool) {
+        guard let mitmdump = try MitmproxyRuntime.executable(.mitmdump),
+              let script = Paths.supportFile("Internal/ListAddonOptions.py")
+        else { throw Failure("mitmdump not found") }
         // A confdir of its own: on the first launch, the proxy's mitmdump creates the
         // certificate at the same time, and two of them could leave a different one on disk
         // than the proxy uses. Output goes to a file, as a process an addon starts could
@@ -138,12 +164,13 @@ enum AddonOptionReader {
         let pid = process.processIdentifier
         let terminate = DispatchWorkItem { kill(pid, SIGTERM) }
         let forceQuit = DispatchWorkItem { kill(pid, SIGKILL) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: terminate)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: forceQuit)
+        let deadline = Date.now + timeout
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: terminate)
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout + 5, execute: forceQuit)
         process.waitUntilExit()
         terminate.cancel()
         forceQuit.cancel()
-        return try Data(contentsOf: outputFile)
+        return (try Data(contentsOf: outputFile), Date.now >= deadline)
     }
 
     private struct Entry: Decodable {
@@ -151,15 +178,18 @@ enum AddonOptionReader {
         let error: String?
     }
 
-    /// Reads the line that AddonOptions.py prints among mitmdump's other output.
+    /// Reads the lines that ListAddonOptions.py prints among mitmdump's other output; nil if
+    /// it didn't get to print any.
     static func parse(_ output: Data) -> [String: AddonOptionList]? {
-        guard let line = String(decoding: output, as: UTF8.self)
+        let entries = String(decoding: output, as: UTF8.self)
             .split(whereSeparator: \.isNewline)
-            .last(where: { $0.hasPrefix(marker) }),
-            let entries = try? JSONDecoder().decode([String: Entry].self, from: Data(line.dropFirst(marker.count).utf8))
-        else { return nil }
-        return entries.mapValues { entry in
-            entry.error.map(AddonOptionList.failed) ?? .options(entry.options ?? [])
+            .filter { $0.hasPrefix(marker) }
+            .compactMap { try? JSONDecoder().decode([String: Entry].self, from: Data($0.dropFirst(marker.count).utf8)) }
+        guard !entries.isEmpty else { return nil }
+        return entries.reduce(into: [:]) { lists, entries in
+            for (path, entry) in entries {
+                lists[path] = entry.error.map(AddonOptionList.failed) ?? .options(entry.options ?? [])
+            }
         }
     }
 

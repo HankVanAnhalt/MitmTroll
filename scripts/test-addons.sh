@@ -368,8 +368,16 @@ def running():
     open("$work/options/running", "w").close()
 EOF
 echo "import missing_module" > "$work/options/Broken.py"
+printf 'import sys\nsys.exit(1)\n' > "$work/options/Quits.py"
+cat > "$work/options/Chatty.py" <<EOF
+from typing import Optional
+print("output without a newline", end="")
 
-MITMTROLL_LIST_OPTIONS="[\"$work/options/Opts.py\", \"$work/options/Broken.py\"]" \
+def load(loader):
+    loader.add_option("t_float", Optional[float], None, "A type --set doesn't take.")
+EOF
+
+MITMTROLL_LIST_OPTIONS="[\"$work/options/Opts.py\", \"$work/options/Broken.py\", \"$work/options/Quits.py\", \"$work/options/Chatty.py\"]" \
   "$mitmdump" -q --set server=false --set confdir="$work/conf" -s Support/Internal/ListAddonOptions.py \
   > "$work/options/list.txt" 2>&1
 listed=$(grep '^MITMTROLL-OPTIONS ' "$work/options/list.txt" || true)
@@ -378,6 +386,9 @@ check "lists a list option with its default" \
 check "lists choices" "$(echo "$listed" | grep -c '"name": "t_choice", "type": "str", "default": \["x"\], "help": "A choice.", "choices": \["x", "y"\]')" 1
 check "lists None as no value" "$(echo "$listed" | grep -c '"name": "t_ostr", "type": "optional str", "default": \[\]')" 1
 check "reports an addon that fails to load" "$(echo "$listed" | grep -c '"error": "ModuleNotFoundError')" 1
+check "reports an addon that calls sys.exit()" "$(echo "$listed" | grep -c '"error": "SystemExit')" 1
+check "lists the next addon after output without a newline, and any option type" \
+  "$(echo "$listed" | grep -c '"name": "t_float"')" 1
 check "listing doesn't start the addon" "$(test -f "$work/options/running" && echo yes || echo no)" no
 
 printf 't_list:\n  - from-config\nt_int: 5\n' > "$work/conf/config.yaml"

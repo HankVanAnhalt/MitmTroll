@@ -7,11 +7,13 @@ Lists the options that addons register in load(), for the addons window:
     MITMTROLL_LIST_OPTIONS='["/path/Addon.py", ...]' \
         mitmdump -q --set server=false -s ListAddonOptions.py
 
-prints one line, "MITMTROLL-OPTIONS " followed by JSON, and exits:
+prints "MITMTROLL-OPTIONS {}" once it runs, then a line per addon, and exits:
 
-    {"/path/Addon.py": {"options": [{"name": ..., "type": "sequence of str",
-                                      "default": ["..."], "help": ..., "choices": null}]},
-     "/path/Broken.py": {"error": "..."}}
+    MITMTROLL-OPTIONS {"/path/Addon.py": {"options": [{"name": ..., "type": "sequence of str",
+                                          "default": ["..."], "help": ..., "choices": null}]}}
+    MITMTROLL-OPTIONS {"/path/Broken.py": {"error": "..."}}
+
+An addon without a line kept mitmdump from getting to it: it hangs, or ended mitmdump.
 
 Defaults are given as the strings that `--set name=value` takes, one per list item.
 
@@ -88,8 +90,14 @@ def describe(name: str) -> dict:
     }
 
 
+def report(result: dict) -> None:
+    # On a line of its own, also after an addon's output without a newline.
+    sys.stdout.write("\n" + MARKER + json.dumps(result) + "\n")
+    sys.stdout.flush()
+
+
 def load(loader) -> None:
-    result = {}
+    report({})
     known = set(ctx.options.keys())
     for path in json.loads(os.environ.get("MITMTROLL_LIST_OPTIONS", "[]")):
         try:
@@ -97,15 +105,13 @@ def load(loader) -> None:
                 hook = getattr(addon, "load", None)
                 if callable(hook):
                     hook(Loader(ctx.master))
-        except Exception as error:
-            result[path] = {"error": "".join(traceback.format_exception_only(error)).strip()}
-            continue
-        finally:
-            # Options an addon registered before failing still count as taken.
-            added = [name for name in ctx.options.keys() if name not in known]
-            known.update(added)
-        result[path] = {"options": [describe(name) for name in sorted(added)]}
-
-    sys.stdout.write(MARKER + json.dumps(result) + "\n")
-    sys.stdout.flush()
+        # SystemExit too: sys.exit() in an addon would end the listing of the others.
+        except (Exception, SystemExit) as error:
+            entry = {"error": "".join(traceback.format_exception_only(error)).strip()}
+        else:
+            entry = None
+        # Options an addon registered before failing still count as taken.
+        added = [name for name in ctx.options.keys() if name not in known]
+        known.update(added)
+        report({path: entry or {"options": [describe(name) for name in sorted(added)]}})
     os._exit(0)
