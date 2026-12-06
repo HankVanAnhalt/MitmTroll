@@ -24,10 +24,12 @@ work=$(mktemp -d)
 pid=
 web_pid=
 counter=
+# With set -e, a kill that fails because the process has already ended would end the script
+# with an error here, after all tests passed.
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
-  [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null
-  [ -n "$counter" ] && kill "$counter" 2>/dev/null
+  [ -n "$web_pid" ] && { kill "$web_pid" 2>/dev/null || true; }
+  [ -n "$counter" ] && { kill "$counter" 2>/dev/null || true; }
   rm -rf "$work"
 }
 trap cleanup EXIT
