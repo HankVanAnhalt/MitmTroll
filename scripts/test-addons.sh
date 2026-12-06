@@ -1,6 +1,7 @@
 #!/bin/sh
-# Tests MitmTroll's own addons in Support/Internal against the pinned mitmproxy release:
-# runs mitmdump with them and checks what it answers. Needs dig, curl and internet access.
+# Tests MitmTroll's own addons in Support/Internal and the built-in ones in Support/Addons
+# against the pinned mitmproxy release: runs mitmdump with them and checks what it answers.
+# Needs dig, curl and internet access.
 #
 #   scripts/test-addons.sh
 #
@@ -22,9 +23,11 @@ proxy_port=18080
 work=$(mktemp -d)
 pid=
 web_pid=
+counter=
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
   [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null
+  [ -n "$counter" ] && kill "$counter" 2>/dev/null
   rm -rf "$work"
 }
 trap cleanup EXIT
