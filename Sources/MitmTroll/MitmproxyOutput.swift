@@ -17,6 +17,8 @@ final class MitmproxyOutput: @unchecked Sendable {
     private let queue = DispatchQueue(label: "MitmTroll.output")
     private var file: FileHandle?
     private var size = 0
+    /// After a failed write, e.g. on a full disk, the log waits this long before it tries again.
+    private var reopenAfter = Date.distantPast
     /// Incomplete lines per pseudo-terminal.
     private var pending: [Int32: Data] = [:]
     /// Lines not yet passed to `onLines`.
@@ -105,11 +107,20 @@ final class MitmproxyOutput: @unchecked Sendable {
             .replacing(#/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/#, with: "")
             .replacing("\r", with: "")
         let data = Data((Self.redact(line) + "\n").utf8)
-        if file == nil || size + data.count > Self.maxSize {
-            openFile(rotating: file != nil)
+        if file != nil, size + data.count > Self.maxSize {
+            openFile(rotating: true)
+        } else if file == nil, Date.now >= reopenAfter {
+            openFile(rotating: false)
         }
-        file?.write(data)
-        size += data.count
+        do {
+            // Not write(_:), which raises an exception on a full disk that ends MitmTroll.
+            try file?.write(contentsOf: data)
+            size += data.count
+        } catch {
+            try? file?.close()
+            file = nil
+            reopenAfter = .now + 10
+        }
 
         // Busy proxies print many lines a second; hand them over in batches.
         batch.append(line)
@@ -138,6 +149,7 @@ final class MitmproxyOutput: @unchecked Sendable {
             fm.createFile(atPath: log.path, contents: nil)
         }
         file = try? FileHandle(forWritingTo: log)
+        if file == nil { reopenAfter = .now + 10 }
         size = Int((try? file?.seekToEnd()) ?? 0)
     }
 }
