@@ -254,11 +254,11 @@ private struct AddonRow: View {
                 }
                 let hosts = addon.header.hosts.joined(separator: ", ")
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: "lock")
+                    Image(systemName: hosts.isEmpty ? "lock" : "eye")
                     if hosts.isEmpty {
-                        Text("None itself")
+                        Text("Decrypts nothing itself")
                     } else {
-                        Text(hosts).monospaced().lineLimit(2)
+                        HostLine(hosts: addon.header.hosts).monospaced()
                     }
                 }
                 .font(.caption)
@@ -284,6 +284,21 @@ private struct AddonRow: View {
                   : "Show in Finder")
         }
         .padding(.vertical, 3)
+    }
+}
+
+/// As many hosts as fit on one line, and how many more there are.
+private struct HostLine: View {
+    let hosts: [String]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach((1...max(hosts.count, 1)).reversed(), id: \.self) { shown in
+                let rest = hosts.count - shown
+                Text(hosts.prefix(shown).joined(separator: ", ") + (rest > 0 ? " +\(rest)" : ""))
+                    .lineLimit(1)
+            }
+        }
     }
 }
 
