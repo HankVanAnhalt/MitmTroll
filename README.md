@@ -153,6 +153,7 @@ The `#!` lines come first, before any code or docstring:
 - `#!name`, `#!desc`: shown in the addons window. The file name if there's no name.
 - `#!hostname`: hosts to decrypt, separated by commas. `*.example.com` matches
   `api.example.com` but not `example.com`. `example.com:8443` decrypts only that port.
+  Several `#!hostname` lines add up.
 
 Only enabled addons' hosts are decrypted. An addon without `#!hostname` sees connections
 and DNS lookups but decrypts nothing itself.

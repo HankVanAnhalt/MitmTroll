@@ -45,6 +45,20 @@ struct AddonHeaderTests {
         #expect(header.description == "No spaces")
     }
 
+    @Test func readsWindowsLineEndingsAndAByteOrderMark() throws {
+        let header = try header("\u{FEFF}#!name = Example\r\n#!hostname = a.example.com\r\n\r\nimport os\r\n")
+        #expect(header.name == "Example")
+        #expect(header.hosts == ["a.example.com"])
+    }
+
+    @Test func hostnameLinesAddUp() throws {
+        let header = try header("""
+            #!hostname = a.example.com
+            #!hostname = b.example.com, c.example.com
+            """)
+        #expect(header.hosts == ["a.example.com", "b.example.com", "c.example.com"])
+    }
+
     @Test func missingFileHasAnEmptyHeader() {
         let header = AddonHeader(fileAt: URL(filePath: "/nonexistent/addon.py"))
         #expect(header.name == nil)

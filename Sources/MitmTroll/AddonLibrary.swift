@@ -27,13 +27,18 @@ struct AddonHeader: Equatable {
     var hosts: [String] = []
 
     /// Reads `#!key = value` lines from the comments at the top of the file. The first line
-    /// that isn't a comment (usually the docstring) ends the header.
+    /// that isn't a comment (usually the docstring) ends the header. Several `#!hostname`
+    /// lines add up.
     init(fileAt url: URL) {
         guard let handle = try? FileHandle(forReadingFrom: url),
               let data = try? handle.read(upToCount: 16_384)
         else { return }
         try? handle.close()
-        for line in String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false) {
+        // isNewline, as "\r\n" is a single Character that "\n" doesn't split; Python, which
+        // runs the file, takes both, and a byte order mark too.
+        var text = String(decoding: data, as: UTF8.self)
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        for line in text.split(whereSeparator: \.isNewline) {
             let line = line.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
             guard line.hasPrefix("#") else { break }
@@ -44,7 +49,7 @@ struct AddonHeader: Equatable {
             case "name": name = value
             case "desc": description = value
             case "hostname":
-                hosts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                hosts += value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             default: break
             }
         }
