@@ -168,6 +168,8 @@ final class Updater {
                     // Homebrew can wait for its lock indefinitely, e.g. behind another brew
                     // that hangs. The script runs in a session of its own, so this stops brew too.
                     kill(-pid, SIGTERM)
+                    Thread.sleep(forTimeInterval: 10)
+                    kill(-pid, SIGKILL)
                     waitpid(pid, &status, 0)
                     break
                 }
