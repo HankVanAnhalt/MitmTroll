@@ -33,8 +33,9 @@ jobs:
       - name: Unit tests
         run: swift test
 
-      - name: mitmproxy pinned alike in the scripts and the formula
-        run: scripts/check-mitmproxy-pin.sh
+      # The bundle step only checks this Mac's: catch a wrong checksum before Intel installs do.
+      - name: mitmproxy downloads match the formula
+        run: scripts/mitmproxy-archive.sh arm64 && scripts/mitmproxy-archive.sh x86_64
 
       - name: Built-in addons against mitmproxy
         run: scripts/test-addons.sh

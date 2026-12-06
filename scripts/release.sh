@@ -21,7 +21,6 @@ echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "The version must 
 command -v jq > /dev/null || fail "Needs jq, which comes with macOS 15 and later, to read the CI result."
 [ "$(git branch --show-current)" = main ] || fail "Not on main."
 [ -z "$(git status --porcelain)" ] || fail "There are uncommitted changes."
-scripts/check-mitmproxy-pin.sh >/dev/null || fail "The scripts and the formula pin different mitmproxy releases. See scripts/check-mitmproxy-pin.sh."
 git fetch --quiet origin main --tags
 
 # A run that committed the formula but couldn't push it: push it now.

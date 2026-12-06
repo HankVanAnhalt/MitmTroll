@@ -7,8 +7,8 @@
 # MitmproxyRuntime.swift). That keeps mitmproxy's notarized signature out of reach of
 # tools that rewrite binaries in place, such as Homebrew's install steps.
 #
-# Without --mitmproxy-archive, the release pinned in mitmproxy-archive.sh is downloaded once
-# into .build/vendor. The Homebrew formula passes its own download of the same file.
+# Without --mitmproxy-archive, the release the formula pins is downloaded once into
+# .build/vendor (see mitmproxy-archive.sh). The formula passes its own download of it.
 set -eu
 
 cd "$(dirname "$0")/.."

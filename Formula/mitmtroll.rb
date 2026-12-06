@@ -8,7 +8,7 @@ class Mitmtroll < Formula
 
   depends_on macos: :sonoma
 
-  # Official, notarized mitmproxy build. Keep in sync with scripts/bundle.sh.
+  # Official, notarized mitmproxy build, also used by scripts/mitmproxy-archive.sh.
   on_arm do
     resource "mitmproxy" do
       url "https://downloads.mitmproxy.org/12.3.1/mitmproxy-12.3.1-macos-arm64.tar.gz"

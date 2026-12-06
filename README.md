@@ -238,9 +238,7 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
   local block, activity, system DNS, addon options) always load, last, and aren't
   listed in the addons window. `ListAddonOptions.py` there never loads into the proxy:
   MitmTroll runs it on its own to read the enabled addons' options.
-- **To update mitmproxy**, change version and checksums in
-  [scripts/mitmproxy-archive.sh](scripts/mitmproxy-archive.sh) and the formula.
-  `release.sh` refuses to release while they differ.
+- **To update mitmproxy**, change its URLs and checksums in the formula.
 - **Releases**: `scripts/release.sh 0.1.0` tags `v0.1.0`, points the formula at the tag and
   pushes both. The next `brew upgrade` installs it, so the script refuses commits that
   haven't passed CI. Write the release notes on GitHub afterwards.
@@ -248,9 +246,8 @@ scripts/release.sh 0.2.0   # tags main and points the formula at the new version
 ### Tests
 
 ```sh
-scripts/unit-tests.sh          # with the Command Line Tools, like Homebrew
-scripts/test-addons.sh         # MitmTroll's own addons against mitmdump; needs dig, curl, internet
-scripts/check-mitmproxy-pin.sh # scripts and formula pin the same mitmproxy
+scripts/unit-tests.sh   # with the Command Line Tools, like Homebrew
+scripts/test-addons.sh  # MitmTroll's own and built-in addons against mitmdump; needs dig, curl, internet
 ```
 
 CI runs the same checks on every push to `main`, with plain `swift test` on its fresh
