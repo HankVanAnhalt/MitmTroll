@@ -38,7 +38,7 @@ final class ProxyService {
     /// mitmproxy reloads an addon when its file changes, but anything else here takes a restart.
     @ObservationIgnored var configuration = Configuration() {
         didSet {
-            if configuration != oldValue, isEnabled { restart() }
+            if configuration != oldValue { restartSoon() }
         }
     }
 
@@ -49,7 +49,7 @@ final class ProxyService {
         didSet {
             guard blocksLocalNetwork != oldValue else { return }
             UserDefaults.standard.set(blocksLocalNetwork, forKey: Self.blocksLocalNetworkKey)
-            if isEnabled { restart() }
+            restartSoon()
         }
     }
 
@@ -86,6 +86,7 @@ final class ProxyService {
     @ObservationIgnored private var startedAt = Date.distantPast
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var restartTask: Task<Void, Never>?
+    @ObservationIgnored private var settingsRestart: Task<Void, Never>?
     /// Previous mitmdumps shutting down. The next one waits for them, as it needs their port.
     @ObservationIgnored private var exiting: Task<Void, Never>?
     /// Their pids, so that quitting can wait for them too: the tasks watching them end with
@@ -134,8 +135,9 @@ final class ProxyService {
 
     /// Switches to mitmweb if needed and opens it in the browser.
     func openInspector() {
-        if isInspecting, process != nil, let inspectorURL {
-            NSWorkspace.shared.open(inspectorURL)
+        if isInspecting, process != nil || isLaunching {
+            // Still starting: it opens once it has said where.
+            if let inspectorURL { NSWorkspace.shared.open(inspectorURL) } else { opensInspectorWhenReady = true }
             return
         }
         isInspecting = true
@@ -173,8 +175,12 @@ final class ProxyService {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard let self, self.isInspecting, !Task.isCancelled else { return }
-                guard let pid = self.process?.processIdentifier else { continue }
-                if await Self.hasConnections(pid: pid, port: port) {
+                // Time without a running mitmweb counts as idle too.
+                var connected = false
+                if let pid = self.process?.processIdentifier {
+                    connected = await Self.hasConnections(pid: pid, port: port)
+                }
+                if connected {
                     lastSeen = .now
                 } else if ContinuousClock.now - lastSeen > Self.inspectorIdleTimeout {
                     self.closeInspector()
@@ -194,7 +200,18 @@ final class ProxyService {
         }.value
     }
 
+    /// For changed settings: several in a row, e.g. switching on a few addons, restart once.
+    private func restartSoon() {
+        settingsRestart?.cancel()
+        settingsRestart = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.isEnabled else { return }
+            self.restart()
+        }
+    }
+
     private func restart() {
+        settingsRestart?.cancel()
         restartTask?.cancel()
         restartTask = nil
         terminateChild()
@@ -229,6 +246,8 @@ final class ProxyService {
     }
 
     private func spawn(_ executable: URL, as tool: MitmproxyRuntime.Tool) {
+        // This one gets the current settings.
+        settingsRestart?.cancel()
         do {
             try Paths.createDirectories()
 
@@ -266,7 +285,8 @@ final class ProxyService {
             child.terminationHandler = { [weak self] child in
                 let pid = child.processIdentifier
                 let status = child.terminationStatus
-                Task { @MainActor in self?.childDidExit(pid: pid, status: status) }
+                let signaled = child.terminationReason == .uncaughtSignal
+                Task { @MainActor in self?.childDidExit(pid: pid, status: status, signaled: signaled) }
             }
             defer {
                 // The child has its own copy. Closing ours lets the reader notice when it exits.
@@ -287,17 +307,38 @@ final class ProxyService {
         }
     }
 
-    private func childDidExit(pid: Int32, status: Int32) {
+    private func childDidExit(pid: Int32, status: Int32, signaled: Bool) {
         // Ignore exits we caused ourselves (terminateChild clears `process` first).
         guard let process, process.processIdentifier == pid else { return }
         self.process = nil
         try? FileManager.default.removeItem(at: Paths.pidFile)
         guard isEnabled else { return }
+        // E.g. SIGKILL when memory runs out, or a crash.
+        let reason = signaled
+            ? "\(tool.rawValue) was ended by signal \(status) (\(String(cString: strsignal(status))))"
+            : "\(tool.rawValue) exited with status \(status)"
+        // E.g. when another program has its port: mitmdump has the tunnel up again at once.
+        if tool == .mitmweb, inspectorURL == nil {
+            inspectorDidFail(reason)
+            return
+        }
         // A run that lasted a while counts as healthy, so start backing off from scratch.
         // Only here: failing to start at all, e.g. a full disk while unpacking, keeps
         // backing off.
         if Date.now.timeIntervalSince(startedAt) > 60 { failures = 0 }
-        scheduleRestart(reason: "\(tool.rawValue) exited with status \(status)")
+        scheduleRestart(reason: reason)
+    }
+
+    private func inspectorDidFail(_ reason: String) {
+        let wasOpening = opensInspectorWhenReady
+        closeInspector()  // starts mitmdump
+        guard wasOpening else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "mitmweb couldn't start"
+        alert.informativeText = "\(reason). The Live Log says why, e.g. that another program uses port 8081. MitmTroll is back to mitmdump."
+        NSApplication.shared.activate()
+        alert.runModal()
     }
 
     private func scheduleRestart(reason: String) {
