@@ -257,11 +257,12 @@ private struct AddonRow: View {
                         .captionStyle()
                 } else {
                     let hosts = addon.header.hosts.joined(separator: ", ")
-                    Text(hosts)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .help(hosts)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "lock.open").help("Decrypted")
+                        Text(hosts).lineLimit(2).help(hosts)
+                    }
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
                 }
             }
 
