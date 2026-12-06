@@ -275,7 +275,7 @@ private struct AddonRow: View {
             }
             .buttonStyle(.borderless)
             .help(addon.source == "Built-in"
-                  ? "Show in Finder. Built-in addons are part of the app; copy one into the addon folder to change it."
+                  ? "Show in Finder. Built-in addons are part of the app. To change one, copy it into the addon folder and switch the built-in off: mitmproxy loads only one of two classes with the same name."
                   : "Show in Finder")
         }
         .padding(.vertical, 3)

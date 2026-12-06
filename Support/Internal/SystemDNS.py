@@ -37,6 +37,10 @@ def first_server(text: str) -> str | None:
 
 
 class SystemDNS:
+    # mitmproxy names addons after their class, once each: a user's addon with a class of the
+    # same name, loaded first, would take this one's place.
+    name = "mitmtroll_systemdns"
+
     def __init__(self) -> None:
         self.read_at: float | None = None
         self.server: str | None = None

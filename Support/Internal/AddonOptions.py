@@ -28,6 +28,10 @@ OPTION = "mitmtroll_addon_options"
 
 
 class AddonOptions:
+    # mitmproxy names addons after their class, once each: a user's addon with a class of the
+    # same name, loaded first, would take this one's place.
+    name = "mitmtroll_addonoptions"
+
     def __init__(self) -> None:
         self.values: dict[str, list[str]] = {}
         # Setting an option calls configure() again.

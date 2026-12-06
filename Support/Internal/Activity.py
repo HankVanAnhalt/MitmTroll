@@ -29,6 +29,10 @@ INTERVAL = 5
 
 
 class Activity:
+    # mitmproxy names addons after their class, once each: a user's addon with a class of the
+    # same name, loaded first, would take this one's place.
+    name = "mitmtroll_activity"
+
     def __init__(self) -> None:
         self.file: Path | None = None
         self.last_touch = 0.0

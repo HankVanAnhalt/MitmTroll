@@ -53,6 +53,10 @@ TUNNEL_DNS = ("10.0.0.53", 53)
 
 
 class BlockLocal:
+    # mitmproxy names addons after their class, once each: a user's addon with a class of the
+    # same name, loaded first, would take this one's place.
+    name = "mitmtroll_blocklocal"
+
     def __init__(self) -> None:
         # Local network addresses already logged: devices keep trying, e.g. to discover others.
         self.logged: set[str] = set()

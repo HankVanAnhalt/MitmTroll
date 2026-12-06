@@ -65,6 +65,10 @@ SAVE_DELAY = 5
 
 
 class SplitTunnel:
+    # mitmproxy names addons after their class, once each: a user's addon with a class of the
+    # same name, loaded first, would take this one's place.
+    name = "mitmtroll_splittunnel"
+
     def __init__(self) -> None:
         self.patterns: list[re.Pattern[str]] = []
         # Host name -> stand-in address, least recently handed out first.
@@ -143,7 +147,7 @@ class SplitTunnel:
         # BlockLocal.py only sees the stand-in address. A name that points at this Mac, such
         # as localhost or one an addon's wildcard matches, would reach services meant for
         # this Mac alone; one that points at the local network, a network it may block.
-        block_local = ctx.master.addons.get("blocklocal")
+        block_local = ctx.master.addons.get("mitmtroll_blocklocal")
         if block_local is None:
             data.server.error = "BlockLocal.py isn't loaded"
             return
