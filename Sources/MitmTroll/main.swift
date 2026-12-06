@@ -574,6 +574,18 @@ extension Date {
     }
 }
 
+extension Timer {
+    /// A repeating timer on the main run loop that also fires while an alert is open, which
+    /// Timer.scheduledTimer doesn't. 10 % tolerance lets macOS group the wake-ups.
+    @discardableResult
+    static func repeating(every interval: TimeInterval, _ block: @escaping @Sendable (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: true, block: block)
+        timer.tolerance = interval / 10
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+}
+
 extension View {
     /// Small, secondary text that wraps instead of being cut off.
     func captionStyle() -> some View {

@@ -19,7 +19,7 @@ final class TunnelActivity {
 
     func startWatching() {
         update()
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 5) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
     }

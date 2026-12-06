@@ -424,7 +424,7 @@ final class AddonLibrary {
     /// changed file by itself; MitmTroll only restarts it when the list of files or their
     /// hosts change.
     func startWatching() {
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 2) { [weak self] _ in
             MainActor.assumeIsolated { self?.rescanIfChanged() }
         }
     }

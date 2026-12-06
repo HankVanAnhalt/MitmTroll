@@ -35,7 +35,7 @@ final class Updater {
     /// check waits a minute: a Mac that has just started or woken up may not be online yet.
     func startCheckingDaily() {
         guard homebrew != nil, dailyCheck == nil else { return }
-        dailyCheck = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
+        dailyCheck = Timer.repeating(every: 24 * 60 * 60) { [weak self] _ in
             Task { @MainActor in await self?.checkQuietly() }
         }
         Task {
