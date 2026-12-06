@@ -56,6 +56,7 @@ cat /etc/wireguard/server.pub
 
 ```ini
 Address = 10.88.0.2/32
+MTU = 1380
 
 [Peer]
 PublicKey = <server.pub>
@@ -65,6 +66,12 @@ PersistentKeepalive = 25
 ```
 
 Turn on **On-Demand** for Ethernet and/or Wi-Fi. Note the tunnel's **Public key**.
+
+`MTU = 1380`, here and on the server: WireGuard adds 60 bytes to each packet, and
+connections like mobile internet carry fewer than 1500. The default, 1420, silently loses
+full-size packets there. Devices need nothing: MitmTroll's configuration sets no MTU, and
+the WireGuard app on iOS and iPadOS then uses 1280, the
+[IPv6 minimum](https://www.rfc-editor.org/rfc/rfc8200#section-5), which fits inside.
 
 **Server** again, with the Mac tunnel's public key:
 
@@ -76,6 +83,7 @@ cat > /etc/wireguard/wg0.conf <<EOF
 [Interface]
 Address = 10.88.0.1/24
 ListenPort = 51821
+MTU = 1380
 PostUp = wg set %i private-key /etc/wireguard/server.key
 PostUp = iptables -t nat -A PREROUTING -i ${IFACE} -p udp --dport 51820 -j DNAT --to-destination 10.88.0.2:51820
 PostUp = iptables -t nat -A POSTROUTING -o %i -p udp -d 10.88.0.2 --dport 51820 -j MASQUERADE
@@ -106,6 +114,10 @@ as **Endpoint**. One tunnel works at home and away.
   packets leaving on `wg0`. If not, check `ip_forward`, the `ufw route` rule and
   `iptables -t nat -L -n -v`; if so, the Mac's firewall has to allow `mitmdump` and
   `mitmweb` (see the [FAQ](faq.md)).
+- Small requests work, but large transfers or screen sharing hang: packets are too big for
+  the Mac's connection. On the Mac, `ping -D -s 1412 <server IPv4>` sends 1440 bytes
+  (`-s` + 28) that may not be split; lower `-s` until replies come back, then set
+  `MTU` = that size + 28 − 60 in every relay tunnel.
 
 ## Reach the Mac itself
 
@@ -117,6 +129,7 @@ mitmproxy, and doesn't take the tunnel from your devices.
 
 ```ini
 Address = 10.88.0.3/32
+MTU = 1380
 
 [Peer]
 PublicKey = <server.pub>
