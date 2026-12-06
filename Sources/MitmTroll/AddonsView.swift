@@ -256,10 +256,12 @@ private struct AddonRow: View {
                     Text("No #!hostname: decrypts nothing itself. Sees DNS lookups and connections, with the split tunnel only those to decrypted hosts.")
                         .captionStyle()
                 } else {
-                    Text(addon.header.hosts.joined(separator: ", "))
+                    let hosts = addon.header.hosts.joined(separator: ", ")
+                    Text(hosts)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .help(hosts)
                 }
             }
 
