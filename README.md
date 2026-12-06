@@ -18,8 +18,7 @@ opt in.
 
 > [!CAUTION]
 > MitmTroll is early and changes a lot. Always use the latest release: fixes, including
-> security fixes, only go into new releases. Update from the menu or with
-> `brew upgrade mitmtroll`.
+> security fixes, only go into new releases. Update from the gear in the menu.
 
 > [!NOTE]
 > MitmTroll is an independent project, not affiliated with, endorsed by or supported by the
@@ -93,15 +92,16 @@ The defaults suit most people:
 ### Keep the QR code private
 
 It holds the tunnel's private key. Whoever has it can use the tunnel and reach what the
-Mac reaches: the internet, the local network, and the Mac's services that listen on it.
-Connections to the Mac's loopback addresses (`127.0.0.1`) are refused. Unless **Local
-network** is set to **Reachable** in the settings, so are private, link-local and
-multicast addresses: devices reach the internet only, as in a guest network. MitmTroll
-only shows the QR code on request.
+Mac reaches: the internet, the local network, and the Mac's services that listen on it, but
+not read your own devices' traffic. Connections to the Mac's loopback addresses
+(`127.0.0.1`) are refused. Unless **Local network** is set to **Reachable** in the
+settings, so are private, link-local and multicast addresses: devices reach the internet
+only, as in a guest network. MitmTroll only shows the QR code on request.
 
 The status line in the menu shows when a device last used the tunnel, and the menu bar
 icon changes while one does. If that happens while all your devices have the tunnel off,
-someone else has the key: click **New Keys…** below the QR code.
+and none is forgotten or uses On-Demand, someone else has the key: click **New Keys…**
+below the QR code.
 
 ### What goes through the tunnel
 

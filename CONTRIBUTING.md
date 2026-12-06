@@ -1,20 +1,13 @@
 # Contributing
 
 MitmTroll is a one-person project, maintained in spare time. Issues are welcome, and so
-are forks. Pull requests are limited to collaborators.
+are forks.
 
 ## Issues
 
 Bug reports and ideas are welcome. For a bug, use the
 [bug report form](https://github.com/HankVanAnhalt/MitmTroll/issues/new?template=bug_report.yml),
 which asks for what's needed.
-
-Read log excerpts before you post them. MitmTroll hides the WireGuard private key and
-mitmweb's token, but addons may log decrypted traffic, including cookies, tokens and
-personal data.
-
-If a problem also happens with plain mitmproxy, without MitmTroll, it belongs to the
-[mitmproxy project](https://github.com/mitmproxy/mitmproxy).
 
 ## Pull requests
 
@@ -37,7 +30,3 @@ Built-in addons stay few and general. To share an addon, publish it in a GitHub
 repository of your own: MitmTroll can sync addons from any repository (see
 [Addons](README.md#addons)), so others can use yours without it being part of
 MitmTroll.
-
-## Security
-
-Please don't report a vulnerability in a public issue. See [SECURITY.md](SECURITY.md).

@@ -9,17 +9,10 @@ that doesn't pin its own; Android only in the few apps that opt in. A headless L
 version, e.g. for a Raspberry Pi, is an [idea](../README.md#ideas). Windows and Android
 can't be tested here; to try them, [fork it](../CONTRIBUTING.md#forks).
 
-**Do updates need the tunnel set up again?**
-No. Keys, certificate and settings live in `~/Library/Application Support/MitmTroll`,
-which updates don't touch.
-
 **When do I need to scan a new QR code?**
 After **New Keys…**, after changing **Tunnel** or **Endpoint** (or edit `AllowedIPs` and
 `Endpoint` in the WireGuard app), and after uninstalling, which also removes the
 certificate.
-
-**Can several devices connect at once?**
-No. They share one key and tunnel address, so they take the tunnel from each other.
 
 **How do I start MitmTroll again after quitting it?**
 `brew services restart mitmtroll`. `start` fails with "Bootstrap failed: 5", as the
@@ -35,17 +28,7 @@ a browser's secure DNS) bypass the tunnel. Or it uses a host no `#!hostname` lis
 the Live Log.
 
 **Why is it slow through a relay?**
-mitmproxy allows 64 KB in flight per TCP connection, and a relay lengthens round trips.
-Use **Decrypted hosts**, see [Speed](away-from-home.md#speed).
-
-**The menu shows tunnel use, but my devices have it off.**
-Check for forgotten devices and On-Demand. Otherwise someone else has the key: **New
-Keys…** below the QR code.
-
-**What can someone with my QR code do?**
-Use the tunnel to reach the internet. With **Local network** set to **Reachable** in the
-settings, also your local network and the Mac's services that listen on it (file or
-screen sharing), but never those on `127.0.0.1`. They can't read your own devices' traffic.
+See [Speed](away-from-home.md#speed).
 
 **With "Local network" blocked, AirPlay or the printer stops working at home.**
 With **All traffic**, connections to the local network go through the tunnel too, and are
