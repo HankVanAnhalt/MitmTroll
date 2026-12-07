@@ -154,6 +154,8 @@ The `#!` lines come first, before any code or docstring:
 - `#!hostname`: hosts to decrypt, separated by commas. `*.example.com` matches
   `api.example.com` but not `example.com`. `example.com:8443` decrypts only that port.
   Several `#!hostname` lines add up.
+- `#!files`: the folder in `mitmproxy/` where the addon saves files, as a plain name like
+  `watch`. The slider button next to the addon shows and deletes them, also while it's off.
 
 Only enabled addons' hosts are decrypted. An addon without `#!hostname` sees connections
 and DNS lookups but decrypts nothing itself.

@@ -43,7 +43,16 @@ struct AddonOptionsView: View {
                 Text("Applying restarts mitmproxy, which drops open connections for a moment.")
                     .captionStyle()
             default:
-                Text("This addon has no options.").foregroundStyle(.secondary)
+                Text(library.isEnabled(addon)
+                     ? "This addon has no options."
+                     : "Its options show while it's switched on: MitmTroll reads them from the running addon.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let folder = addon.header.filesFolder {
+                Divider()
+                AddonFilesSection(addon: addon, files: AddonFiles(folder: folder))
             }
 
             HStack {

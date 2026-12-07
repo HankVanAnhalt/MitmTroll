@@ -266,14 +266,19 @@ private struct AddonRow: View {
                 .help(hosts.isEmpty
                       ? "No #!hostname: decrypts nothing itself. Sees DNS lookups and connections, with the split tunnel only those to decrypted hosts."
                       : "Decrypted: \(hosts)")
+                if let invalid = addon.header.invalidFiles {
+                    Text("#!files = \(invalid): needs one folder name, without / or a leading dot.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
 
             Spacer()
 
-            if library.isEnabled(addon), hasOptions {
+            if library.isEnabled(addon) && hasOptions || addon.header.files != nil {
                 Button(action: showOptions) { Image(systemName: "slider.horizontal.3") }
                     .buttonStyle(.borderless)
-                    .help("Options")
+                    .help(addon.header.files == nil ? "Options" : "Options and saved files")
             }
             Button { NSWorkspace.shared.activateFileViewerSelecting([addon.url]) } label: {
                 Image(systemName: "magnifyingglass")

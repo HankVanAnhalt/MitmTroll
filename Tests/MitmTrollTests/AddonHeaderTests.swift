@@ -116,3 +116,64 @@ struct HostPatternTests {
         #expect(!matches(patterns, "api.example.com.evil.com"))
     }
 }
+
+struct AddonFilesTests {
+    @Test func readsOneFilesFolder() throws {
+        let header = try header("#!name = Example\n#!files = example\n#!files = example\n")
+        #expect(header.files == "example")
+        #expect(header.invalidFiles == nil)
+        #expect(header.filesFolder == Paths.confdir.appending(path: "example"))
+    }
+
+    @Test func refusesNamesThatLeadOutOfTheConfdir() throws {
+        for value in ["..", ".", "../..", "a/b", "/tmp", ".hidden", "~/x", "", "a\0b"] {
+            let header = try header("#!files = \(value)\n")
+            #expect(header.files == nil, "\(value)")
+        }
+        #expect(try header("#!files = ../..\n").invalidFiles == "../..")
+    }
+
+    @Test func refusesTwoFolders() throws {
+        let header = try header("#!files = a\n#!files = b\n")
+        #expect(header.files == nil)
+        #expect(header.invalidFiles == "a, b")
+    }
+
+    @Test func deletesOnlyWhatsInTheFolder() throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: "mitmtroll-files-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = base.appending(path: "example")
+        let outside = base.appending(path: "outside")
+        try FileManager.default.createDirectory(at: folder.appending(path: "sub"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: folder.appending(path: "a.txt"))
+        try Data(count: 5).write(to: folder.appending(path: "sub/b.txt"))
+        try Data().write(to: outside.appending(path: "keep.txt"))
+        // Links inside the folder are deleted as links; what they point to stays.
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "link"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "sub/link.txt"), withDestinationURL: outside.appending(path: "keep.txt"))
+
+        let files = AddonFiles(folder: folder)
+        #expect(files.summary() == .init(count: 2, bytes: 15))
+        try files.deleteContents()
+        #expect(files.summary() == .init(count: 0, bytes: 0))
+        #expect(FileManager.default.fileExists(atPath: folder.path), "the folder itself stays")
+        #expect(FileManager.default.fileExists(atPath: outside.appending(path: "keep.txt").path))
+    }
+
+    @Test func refusesAFolderThatIsALink() throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: "mitmtroll-files-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let target = base.appending(path: "target")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try Data().write(to: target.appending(path: "keep.txt"))
+        let link = base.appending(path: "example")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        let files = AddonFiles(folder: link)
+        #expect(files.summary() == nil)
+        #expect(throws: AddonFiles.NotAFolder.self) { try files.deleteContents() }
+        #expect(FileManager.default.fileExists(atPath: target.appending(path: "keep.txt").path))
+        #expect(AddonFiles(folder: base.appending(path: "missing")).summary() == nil)
+    }
+}

@@ -19,12 +19,18 @@ struct AddonFile: Identifiable, Equatable {
 ///     #!name = Example
 ///     #!desc = Rewrites the example API.
 ///     #!hostname = api.example.com, *.cdn.example.com
+///     #!files = example
 ///
 /// `#!hostname` lists the hosts the addon needs decrypted. `*` matches any characters.
+/// `#!files` names the folder in mitmproxy's confdir where the addon saves files.
 struct AddonHeader: Equatable {
     var name: String?
     var description: String?
     var hosts: [String] = []
+    /// The `#!files` folder's name, if it is a valid one.
+    var files: String?
+    /// What `#!files` says, if it isn't a single valid folder name.
+    var invalidFiles: String?
 
     /// Reads `#!key = value` lines from the comments at the top of the file. The first line
     /// that isn't a comment (usually the docstring) ends the header. Several `#!hostname`
@@ -38,6 +44,7 @@ struct AddonHeader: Equatable {
         // runs the file, takes both, and a byte order mark too.
         var text = String(decoding: data, as: UTF8.self)
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        var folders: [String] = []
         for line in text.split(whereSeparator: \.isNewline) {
             let line = line.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
@@ -50,9 +57,29 @@ struct AddonHeader: Equatable {
             case "desc": description = value
             case "hostname":
                 hosts += value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            case "files": folders.append(value)
             default: break
             }
         }
+        // One folder per addon; it can hold subfolders.
+        if let folder = folders.first {
+            if folders.allSatisfy({ $0 == folder }), Self.isFolderName(folder) {
+                files = folder
+            } else {
+                invalidFiles = folders.joined(separator: ", ")
+            }
+        }
+    }
+
+    /// The `#!files` folder in mitmproxy's confdir.
+    var filesFolder: URL? {
+        files.map { Paths.confdir.appending(path: $0, directoryHint: .notDirectory) }
+    }
+
+    /// A name for a folder directly in the confdir. MitmTroll deletes what's in that folder
+    /// when asked to, so nothing may lead out of it.
+    static func isFolderName(_ name: String) -> Bool {
+        !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && !name.contains("\0")
     }
 
     /// Hosts as patterns for mitmproxy's `allow_hosts`, which searches "host:port".
