@@ -56,6 +56,14 @@ certificate's private key, which all your devices trust, and sees everything dec
 Your traffic also leaves from a data center address, which many services treat with
 suspicion.
 
+**Why not Tailscale instead of the WireGuard tunnel?**
+Tailscale gets through NAT without a relay and gives each device its own key. But an
+iPhone runs one VPN at a time, so mitmproxy would have to take the traffic from a Tailscale
+exit node instead of being the tunnel's end itself: in transparent mode, with packet
+filter rules that need root, and with all traffic rather than only the decrypted hosts.
+If the internet can't reach the Mac, see
+[Use MitmTroll away from home](away-from-home.md#can-the-internet-reach-your-mac).
+
 **Surge, ClashX or Stash runs on the Mac too.**
 In fake-IP mode, they hand out addresses from `198.18.0.0/15`, like MitmTroll's stand-ins
 for decrypted hosts, and connections to them fail. Give them another range.

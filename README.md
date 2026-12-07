@@ -35,6 +35,8 @@ opt in.
   tunnel's **traffic** in the menu.
 - **Runs unattended**, e.g. on a Mac mini: restarts mitmproxy after crashes, starts at
   login, keeps the Mac awake.
+- **No root, no account:** mitmproxy's WireGuard mode runs as your user, without
+  system extensions, packet filter rules or a third-party service.
 - **Homebrew install from source**, no Xcode or Developer ID. Updates and a complete
   uninstall from the settings.
 
